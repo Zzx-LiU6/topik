@@ -21,12 +21,8 @@ async function renderWordDetailView(targetWord) {
   if (progress) {
     const parts = [];
     if (progress.firstLearnedDate) parts.push(`⭐ 首次学习 ${progress.firstLearnedDate}`);
-    if (Array.isArray(progress.reviewHistory) && progress.reviewHistory.length > 0) {
-      progress.reviewHistory.forEach(date => parts.push(`🔁 复习 ${date}`));
-    }
-    if (progress.status === 'permanent' && progress.permanentDate) {
-      parts.push(`🏆 彻底掌握 ${progress.permanentDate}`);
-    }
+    for (const date of knownReviewDates(progress).sort()) parts.push(`🔁 复习 ${date}`);
+    if (progress.permanentDate) parts.push(`🏆 彻底掌握 ${progress.permanentDate}`);
     if (parts.length > 0) {
       timelineHTML = `
         <div class="mt-4 p-4 rounded-2xl border-2 border-dashed border-coffee-300 bg-cream-50/50">
@@ -56,7 +52,7 @@ async function renderWordDetailView(targetWord) {
         <div class="flex justify-between items-start mb-4">
           <span class="text-4xl font-medium text-coffee-600">${word.korean}</span>
           <button class="p-2 rounded-full hover:bg-cream-100 transition-all speaker-btn"
-                  onclick="speakWord('${word.korean}')">
+                  onclick="speakDetailWord(this)" aria-label="朗读单词">
             <svg class="w-6 h-6 text-coffee-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.536 8.464a5 5 0 010 7.072M17.95 6.05a8 8 0 010 11.9M6 10v4a2 2 0 002 2h2l3 3V8l-3 3H8a2 2 0 00-2 2z"/>
             </svg>
@@ -66,15 +62,7 @@ async function renderWordDetailView(targetWord) {
 
         <div class="mb-4">
           <span class="inline-block px-3 py-1 bg-cream-300 rounded-full text-sm text-coffee-500">${word.pos || '词性未知'}</span>
-          ${(()=>{
-            const statusText = status === 'permanent' ? '永久掌握' :
-                               status === 'mastered' ? '已熟记' :
-                               status === 'review' ? '待复习' : '未学习';
-            const statusBadgeClass = status === 'permanent' ? 'bg-green-100 text-green-600' :
-                                     status === 'mastered' ? 'bg-coffee-100 text-coffee-600' :
-                                     status === 'review' ? 'bg-amber-100 text-amber-600' : 'bg-cream-200 text-coffee-400';
-            return `<span class="ml-2 text-xs px-2 py-0.5 rounded-full ${statusBadgeClass}">${statusText}</span>`;
-          })()}
+          <span class="ml-2 text-xs px-2 py-0.5 rounded-full ${learningStatusBadgeClasses[status]}">${learningStatusLabels[status]}</span>
         </div>
 
         <div class="py-3 border-t border-b border-cream-200 mb-4">
@@ -92,7 +80,7 @@ async function renderWordDetailView(targetWord) {
       </div>
 
       <div class="flex justify-center">
-        <button onclick="showCategoryPicker('${word.id}')"
+        <button onclick="showCategoryPicker('${word.id}', this)" data-bookmark-word-id="${word.id}"
                 class="flex items-center px-4 py-2 rounded-xl text-sm transition-all ${isBookmarked ? 'bg-yellow-100 text-yellow-600' : 'bg-cream-200 text-coffee-500 hover:bg-cream-300'}">
           <svg class="w-4 h-4 mr-1 ${isBookmarked ? 'fill-current' : ''}" fill="${isBookmarked ? 'currentColor' : 'none'}" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z"/>
@@ -106,3 +94,9 @@ async function renderWordDetailView(targetWord) {
 
 // ---- 暴露到全局 ----
 window.renderWordDetailView = renderWordDetailView;
+
+function speakDetailWord(source) {
+  if (state.currentView !== 'wordDetail' || !state.targetWord ||
+      !elements.app.contains(source) || getOpenDialog()) return;
+  window.speakWord(state.targetWord.korean);
+}

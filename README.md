@@ -27,7 +27,7 @@
 
 ## ⚖️ 重要设计取舍
 
-- **本地存储优先**：所有学习进度、错题、收藏均存储在浏览器的 `localStorage` 中，无需登录即可使用。  
+- **本地存储优先**：学习进度、错题和收藏保存在当前浏览器的 IndexedDB 中，无需登录。
   代价是 **不支持多端自动同步**，但换来了 0 延迟、完全免费和离线可用。
 
 - **双引擎 TTS**：原生 Web Speech API 在韩语长句上语调僵硬，因此引入 Google TTS 作为降级方案，在 PC / 移动端自动切换最优引擎。
@@ -50,6 +50,8 @@
 - 按套装（每套 20 词）循序渐进学习
 - 卡片式翻转设计，点击卡片查看释义
 - 内置韩语语音朗读（原生 TTS + Google TTS 双重保障）
+- 完成第 272 套时显示套装序列结束，保留各套装的正式学习进度
+- 「重新练习本套」包含本套所有单词，本次记住和延后只改变临时练习进度
 - 支持键盘快捷键，无需鼠标即可完成整个学习流程
 
 ### 🔁 艾宾浩斯复习计划
@@ -69,6 +71,7 @@
 - 分类列表视图，按类别集中复习
 - 分类内快速切换（下拉菜单直接跳转其他分类）
 - 单词详情页支持一键收藏/移出分类
+- 收藏卡片支持记住和彻底掌握。未到期或已彻底掌握的单词在收藏中点「本轮记住」只前进一张卡，不改变复习计划
 
 ### 📝 错题集
 - 测验/拼写/听力错误自动收录
@@ -127,7 +130,7 @@
 ```
 /
 ├── index.html # 入口页面
-├── js/
+├── public/js/
 │ ├── app.js # 核心状态、存储、初始化
 │ ├── home.js # 首页
 │ ├── learn.js # 学习/复习/收藏本
@@ -160,7 +163,7 @@ git clone https://github.com/Zzx-LiU6/topik.git
 cd topik
 
 # 安装依赖
-npm install
+npm ci
 
 # 启动开发服务器
 npm run dev
@@ -172,9 +175,52 @@ npm run build
 npm run preview
 ```
 
+### 生产构建与冒烟测试
+
+Cloudflare Pages 使用 `npm run build`，发布目录为 `dist`。Vite 原样复制 `public/js` 中的经典脚本和 `public/data` 中的词库，按 HTML 中的原有顺序加载脚本。Tailwind 在开发及构建时生成 CSS，扫描 HTML 和脚本模板。
+
+在干净的源码副本安装依赖并构建后，运行以下命令：
+
+```bash
+npm ci
+npm run build
+npm run preview -- --host 127.0.0.1 --port 4173 --strictPort
+```
+
+在另一个终端安装测试工具并运行：
+
+```bash
+python -m pip install playwright==1.62.0
+python -m playwright install chromium
+python tests/smoke_production.py
+```
+
+可用 `--url` 指定预览地址，或用 `--chromium` 指定系统 Chromium。测试阻断外部资源请求，验证生产资源、基础交互及隔离浏览器中的学习档案恢复。
+
+R1A 的套装导航、重新练习、收藏状态转换、键盘和输入法回归可用同一预览运行：
+
+```bash
+python tests/regression_r1a.py
+```
+
+### R1C 正式路径测试
+
+普通 URL 直接使用 IndexedDB 数据库 `danmeok`。自动化测试使用隔离浏览器上下文访问同一正式入口。历史测试数据库不参与启动和数据读取。
+
+首次发现旧键时可先下载旧档原文，再确认以空档案启用。原文供留存，导入入口支持已验证的旧版三、四字段备份和新版完整备份。成功启用后，可通过首页「管理旧版存储」另行确认清理。只删除已核对的 DanMeok 键，变化、残留或无法验证的项目会逐项报告。正常启动、导入和重置均以 IndexedDB 为准。
+
+```bash
+python tests/storage_foundation.py --url http://127.0.0.1:4173/
+python tests/regression_r1c2.py --url http://127.0.0.1:4173/
+python tests/regression_r1c3.py --url http://127.0.0.1:4173/
+python tests/regression_r1c4.py --url http://127.0.0.1:4173/
+python tests/regression_r1c5.py --url http://127.0.0.1:4173/
+```
+
+
 ## 📦 数据持久化
 
-所有学习进度、收藏、错题均存储在浏览器的 `localStorage` 中，无需登录即可使用：
+学习、收藏、错题、测验会话、套装和主题均由 IndexedDB 管理。下表列出可诊断、导出原文或经确认清理的旧版 `localStorage` 键：
 
 | 存储键 | 内容 |
 |:---|:---|

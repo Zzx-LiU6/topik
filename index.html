@@ -5,40 +5,10 @@
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📚</text></svg>" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>🍽️ 단어 먹방</title>
-    <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="style.css">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500&display=swap" rel="stylesheet">
-    <script>
-      tailwind.config = {
-        theme: {
-          extend: {
-            colors: {
-              cream: {
-                50: '#FFFEFA',
-                100: '#FFF9F0',
-                200: '#FFF5E6',
-                300: '#F5EBE0',
-                400: '#E8DDD4',
-                500: '#D4C4B5',
-                600: '#B8A89A',
-                700: '#9A8A7A',
-              },
-              coffee: {
-                300: '#C9B8A8',
-                400: '#A89880',
-                500: '#8B7355',
-                600: '#6B5B45',
-              }
-            },
-            fontFamily: {
-              sans: ['Noto Sans KR', 'Noto Sans SC', 'sans-serif'],
-            }
-          }
-        }
-      }
-    </script>
   </head>
   <body class="min-h-screen bg-gradient-to-b from-cream-100 to-cream-200 font-sans text-coffee-600">
     <div id="loading" class="fixed inset-0 flex items-center justify-center bg-cream-100 z-50 text-coffee-600 text-lg">
@@ -48,26 +18,24 @@
       </div>
     </div>
     <div id="app" class="max-w-2xl mx-auto px-4 py-6 min-h-screen"></div>
+    <p id="storage-write-status" hidden role="status" class="fixed bottom-4 right-4 z-40 text-sm bg-cream-100 text-coffee-600 rounded-xl px-3 py-2 shadow">正在保存，请稍候…</p>
 
     <!-- 完成弹窗 -->
-    <div id="completion-modal" class="fixed inset-0 z-50 hidden">
+    <div id="completion-modal" data-app-dialog role="dialog" aria-modal="true" aria-labelledby="completion-title" class="fixed inset-0 z-50 hidden">
       <div class="absolute inset-0 bg-coffee-600/30 backdrop-blur-sm" onclick="dismissCompletionModal()"></div>
       <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[90%] max-w-md">
         <div class="bg-cream-100 rounded-3xl shadow-2xl p-8 text-center border border-cream-300 fade-in">
           <div class="text-5xl mb-4">🎉</div>
-          <h2 class="text-xl md:text-2xl font-medium text-coffee-600 mb-3">恭喜完成本轮背诵</h2>
-          <p class="text-sm text-coffee-400 mb-6 leading-relaxed">
-            您已完成本轮单词学习！<br>
-            请选择下一步操作：
-          </p>
+          <h2 id="completion-title" class="text-xl md:text-2xl font-medium text-coffee-600 mb-3">恭喜完成本轮背诵</h2>
+          <p id="completion-description" class="text-sm text-coffee-400 mb-6 leading-relaxed"></p>
           <div class="space-y-3">
-            <button id="reset-current-set-btn" onclick="resetCurrentSet()" class="w-full px-6 py-3 bg-cream-200 hover:bg-cream-300 text-coffee-600 rounded-2xl font-medium transition-all duration-200 hover:scale-105 active:scale-95 border border-cream-300">
-              🔄 重置本轮复习
+            <button id="practice-current-set-btn" onclick="practiceCurrentSet()" class="w-full px-6 py-3 bg-cream-200 hover:bg-cream-300 text-coffee-600 rounded-2xl font-medium transition-all duration-200 hover:scale-105 active:scale-95 border border-cream-300">
+              🔄 重新练习本套
             </button>
-            <button id="load-new-set-btn" onclick="loadNewSet()" class="w-full px-6 py-3 bg-coffee-400 hover:bg-coffee-500 text-white rounded-2xl font-medium transition-all duration-200 hover:scale-105 active:scale-95">
+            <button id="load-new-set-btn" onclick="loadNewSet(event)" class="w-full px-6 py-3 bg-coffee-400 hover:bg-coffee-500 text-white rounded-2xl font-medium transition-all duration-200 hover:scale-105 active:scale-95">
               📚 背诵下一套单词
             </button>
-            <button onclick="closeCompletionModal(); goHome();" class="w-full px-6 py-3 bg-white hover:bg-cream-100 text-coffee-500 rounded-2xl font-medium transition-all duration-200 hover:scale-105 active:scale-95 border border-cream-300">
+            <button id="close-completion-btn" onclick="dismissCompletionModal(true)" class="w-full px-6 py-3 bg-white hover:bg-cream-100 text-coffee-500 rounded-2xl font-medium transition-all duration-200 hover:scale-105 active:scale-95 border border-cream-300">
               ✕ 关闭弹窗
             </button>
           </div>
@@ -75,63 +43,50 @@
       </div>
     </div>
 
-    <!-- 重置确认弹窗 -->
-    <div id="reset-modal" class="fixed inset-0 z-50 hidden">
-      <div class="absolute inset-0 bg-coffee-600/30 backdrop-blur-sm" onclick="closeResetModal()"></div>
-      <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[90%] max-w-sm">
-        <div class="bg-cream-100 rounded-3xl shadow-2xl p-6 text-center border border-cream-300 fade-in">
-          <div class="text-4xl mb-3">⚠️</div>
-          <h2 class="text-lg font-medium text-coffee-600 mb-2">确认重置进度？</h2>
-          <p class="text-sm text-coffee-400 mb-5">
-            重置将清空当前词库的学习记录。<br>此操作不可撤销。
-          </p>
-          <div class="flex gap-3 justify-center">
-            <button onclick="confirmReset()" class="px-5 py-2.5 bg-coffee-400 hover:bg-coffee-500 text-white rounded-xl font-medium transition-all duration-200 hover:scale-105 active:scale-95 text-sm">
-              确认重置
-            </button>
-            <button onclick="closeResetModal()" class="px-5 py-2.5 bg-cream-200 hover:bg-cream-300 text-coffee-600 rounded-xl font-medium transition-all duration-200 hover:scale-105 active:scale-95 border border-cream-300 text-sm">
-              取消
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <script src="js/utils/date.js"></script>
-    <script src="js/utils/array.js"></script>
-    <script src="js/utils/function.js"></script>
-    <script src="js/app.js"></script>
-    <script src="js/voice.js"></script>
-    <script src="js/home.js"></script>
-    <script src="js/learn.js"></script>
-    <script src="js/overview.js"></script>
-    <script src="js/bookmarks.js"></script>
-    <script src="js/wordDetail.js"></script>
-    <script src="js/calendar.js"></script>
-    <script src="js/quiz.js"></script>
-    <script src="js/listen.js"></script>
-    <script src="js/wrong.js"></script>
-    <script src="js/keyboard.js"></script>
-    <script src="js/modals.js"></script>
-    <script src="js/styles.js"></script>
-    <script src="js/export.js"></script>
+    <script src="/js/utils/date.js"></script>
+    <script src="/js/utils/array.js"></script>
+    <script src="/js/utils/function.js"></script>
+    <script src="/js/assessment-rules.js"></script>
+    <script src="/js/storage/validation.js"></script>
+    <script src="/js/storage/database.js"></script>
+    <script src="/js/storage/repository.js"></script>
+    <script src="/js/storage/legacy.js"></script>
+    <script src="/js/storage/business.js"></script>
+    <script src="/js/storage/backup.js"></script>
+    <script src="/js/storage/archive-ui.js"></script>
+    <script src="/js/app.js"></script>
+    <script src="/js/voice.js"></script>
+    <script src="/js/home.js"></script>
+    <script src="/js/learn.js"></script>
+    <script src="/js/overview.js"></script>
+    <script src="/js/bookmarks.js"></script>
+    <script src="/js/wordDetail.js"></script>
+    <script src="/js/calendar.js"></script>
+    <script src="/js/quiz.js"></script>
+    <script src="/js/listen.js"></script>
+    <script src="/js/assessment.js"></script>
+    <script src="/js/wrong.js"></script>
+    <script src="/js/keyboard.js"></script>
+    <script src="/js/modals.js"></script>
+    <script src="/js/styles.js"></script>
+    <script src="/js/export.js"></script>
 
 <!-- 键盘快捷键指示按钮 -->
 <button id="keyboard-help-btn" 
         class="fixed bottom-24 right-4 z-50 w-11 h-11 rounded-full bg-coffee-400 hover:bg-coffee-500 text-white shadow-lg transition-all duration-200 hover:scale-110 flex items-center justify-center text-lg"
         onclick="toggleKeyboardHelp()"
-        title="键盘快捷键">
+        aria-label="键盘快捷键" title="键盘快捷键">
   ⌨️
 </button>
 
 <!-- 键盘快捷键指示弹窗 -->
-<div id="keyboard-help-modal" class="fixed inset-0 z-[60] hidden">
+<div id="keyboard-help-modal" data-app-dialog role="dialog" aria-modal="true" aria-labelledby="keyboard-help-title" class="fixed inset-0 z-[60] hidden">
   <div class="absolute inset-0 bg-coffee-600/30 backdrop-blur-sm" onclick="closeKeyboardHelp()"></div>
   <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[90%] max-w-md">
     <div class="bg-cream-100 rounded-3xl shadow-2xl p-6 border border-cream-300 fade-in">
       <div class="flex justify-between items-center mb-4">
-        <h2 class="text-lg font-medium text-coffee-600">⌨️ 键盘快捷键</h2>
-        <button onclick="closeKeyboardHelp()" class="text-coffee-400 hover:text-coffee-600 text-xl">✕</button>
+        <h2 id="keyboard-help-title" class="text-lg font-medium text-coffee-600">⌨️ 键盘快捷键</h2>
+        <button onclick="closeKeyboardHelp()" aria-label="关闭键盘快捷键" class="text-coffee-400 hover:text-coffee-600 text-xl">✕</button>
       </div>
       <div class="space-y-2 text-sm text-coffee-600">
         <div class="flex justify-between py-1.5 border-b border-cream-200">
@@ -167,7 +122,7 @@
           <span>返回首页</span>
         </div>
       </div>
-      <p class="text-xs text-coffee-400 mt-4 text-center">仅在学习/复习/收藏本页面生效</p>
+      <p class="text-xs text-coffee-400 mt-4 text-center">适用于当前学习卡片。重新练习不会改变正式进度。</p>
     </div>
   </div>
 </div>

@@ -1,3 +1,7 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
 /* TOPIK 韩语背单词 - 基础样式 */
 
 *,
@@ -72,6 +76,30 @@ button:focus {
 button:focus-visible {
   outline: 2px solid #A89880;
   outline-offset: 2px;
+}
+
+/* Both card faces determine the shared height and keep their controls in flow. */
+.flashcard-front,
+.flashcard-back {
+  grid-area: 1 / 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.flashcard-example {
+  background-color: rgb(255 255 255 / 60%);
+}
+
+.flashcard-secondary {
+  color: #6b5b45;
+}
+
+body.dark .flashcard-example {
+  background-color: #20344a;
+}
+
+body.dark .flashcard-secondary {
+  color: #ded0c4;
 }
 
 /* ===== 日历统计卡片 - 暗色模式适配 ===== */

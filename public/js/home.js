@@ -1,8 +1,20 @@
 // ========== 首页渲染（异步） ==========
-async function renderHomeView() {
-  const reviewWords = await getWordsToReviewToday();
-  const reviewCount = reviewWords.length;
-  const currentSetCompleted = await getCompletedCountForSet(state.currentSetKey);
+function updateHomeLearningDay(today = getToday()) {
+  const entry = document.getElementById('home-review-entry');
+  if (!entry) return;
+  const count = getWordsToReviewToday(today).length;
+  entry.disabled = count === 0;
+  const badge = document.getElementById('home-review-count');
+  badge.hidden = count === 0;
+  badge.textContent = `${count}个待复习`;
+  document.getElementById('home-review-description').textContent =
+    count ? '基于艾宾浩斯遗忘曲线' : '暂无待复习单词';
+  document.getElementById('home-today-learned').textContent = `今日已学 ${getTodayLearnedIds(today).size} 词`;
+}
+
+function renderHomeView() {
+  const today = getToday();
+  const currentSetCompleted = getCompletedCountForSet(state.currentSetKey);
   const bookmarkCount = bookmarkedWords.length;
   const totalSetCount = getTotalSetCount();
 
@@ -13,7 +25,7 @@ async function renderHomeView() {
     const words = allVocabularySets[setKey] || [];
     totalWords += words.length;
     words.forEach(w => {
-      const s = getWordStatus(w.id);
+      const s = getWordStatus(w.id, today);
       if (s === 'permanent') {
         statusCount.permanent++;
       } else if (s === 'review') {
@@ -58,40 +70,37 @@ async function renderHomeView() {
                 class="text-xs px-3 py-1 bg-red-50 hover:bg-red-100 rounded-full text-red-500 transition">
           🗑 重置全部进度
         </button>
+        <button onclick="archiveUI.manageLegacy()" class="text-xs px-3 py-1 bg-cream-200 text-coffee-600 rounded-full">管理旧版存储</button>
       </div>
 
       <!-- 功能模块卡片网格 -->
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-y-5 gap-x-4 mb-10">
         <!-- 今日新词 -->
-        <div class="home-card bg-white rounded-3xl p-5 shadow-md border border-cream-300 cursor-pointer transition-all duration-300 hover:-translate-y-1 hover:shadow-lg"
+        <button type="button" class="home-card text-left bg-white rounded-3xl p-5 shadow-md border border-cream-300 cursor-pointer transition-all duration-300 hover:-translate-y-1 hover:shadow-lg"
              onclick="startLearnNew()">
-          <div class="flex items-start justify-between mb-3">
-            <div class="text-3xl">📖</div>
-            <div class="text-xs px-2 py-1 rounded-full bg-cream-200 text-coffee-500">
+          <span class="flex items-start justify-between mb-3">
+            <span class="text-3xl">📖</span>
+            <span class="text-xs px-2 py-1 rounded-full bg-cream-200 text-coffee-500">
               词库第${state.currentSet}套
-            </div>
-          </div>
-          <h2 class="text-lg font-medium text-coffee-600 mb-1">今日新词背诵</h2>
-          <p class="text-sm text-coffee-400 mb-3">${(() => {
-            const today = getToday();
-            const todayNewCount = Object.values(wordProgress).filter(p => p.firstLearnedDate === today && (p.status === 'mastered' || p.status === 'permanent')).length;
-            return todayNewCount > 0 ? `今日已学习 ${todayNewCount} 词` : '今天还没有开始学习哦';
-          })()}
-          <div class="bg-cream-200 rounded-full h-2">
-            <div class="bg-coffee-400 h-2 rounded-full transition-all duration-300" style="width: ${(currentSetCompleted / currentSetTotal) * 100}%"></div>
-          </div>
-        </div>
+            </span>
+          </span>
+          <span class="block text-lg font-medium text-coffee-600 mb-1">今日新词背诵</span>
+          <span id="home-today-learned" class="block text-sm text-coffee-400 mb-3"></span>
+          <span class="block bg-cream-200 rounded-full h-2">
+            <span class="block bg-coffee-400 h-2 rounded-full transition-all duration-300" style="width: ${(currentSetCompleted / currentSetTotal) * 100}%"></span>
+          </span>
+        </button>
 
         <!-- 待复习计划 -->
-        <div class="home-card bg-white rounded-3xl p-5 shadow-md border border-cream-300 cursor-pointer transition-all duration-300 ${reviewCount === 0 ? 'opacity-60' : ''} hover:-translate-y-1 hover:shadow-lg"
-             onclick="${reviewCount > 0 ? 'startReview()' : ''}">
-          <div class="flex items-start justify-between mb-3">
-            <div class="text-3xl">🔁</div>
-            ${reviewCount > 0 ? `<div class="text-xs px-2 py-1 rounded-full bg-orange-100 text-orange-600 animate-pulse">${reviewCount}个待复习</div>` : ''}
-          </div>
-          <h2 class="text-lg font-medium text-coffee-600 mb-1">待复习计划</h2>
-          <p class="text-sm text-coffee-400">${reviewCount > 0 ? '基于艾宾浩斯遗忘曲线' : '暂无待复习单词'}</p>
-        </div>
+        <button type="button" id="home-review-entry" class="home-card text-left bg-white rounded-3xl p-5 shadow-md border border-cream-300 cursor-pointer transition-all duration-300 disabled:opacity-60 hover:-translate-y-1 hover:shadow-lg"
+                onclick="startReview()">
+          <span class="flex items-start justify-between mb-3">
+            <span class="text-3xl">🔁</span>
+            <span id="home-review-count" class="text-xs px-2 py-1 rounded-full bg-orange-100 text-orange-600 animate-pulse" hidden></span>
+          </span>
+          <span class="block text-lg font-medium text-coffee-600 mb-1">待复习计划</span>
+          <span id="home-review-description" class="block text-sm text-coffee-400"></span>
+        </button>
 
         <!-- 测验·错题 -->
         <div class="home-card 
@@ -139,36 +148,36 @@ async function renderHomeView() {
         </div>
 
         <!-- 生词收藏本 -->
-        <div class="home-card bg-white rounded-3xl p-5 shadow-md border border-cream-300 cursor-pointer transition-all duration-300 ${bookmarkCount === 0 ? 'opacity-60' : ''} hover:-translate-y-1 hover:shadow-lg"
-             onclick="${bookmarkCount > 0 ? 'goToBookmarks()' : ''}">
-          <div class="flex items-start justify-between mb-3">
-            <div class="text-3xl">⭐</div>
-            ${bookmarkCount > 0 ? `<div class="text-xs px-2 py-1 rounded-full bg-yellow-100 text-yellow-600">${bookmarkCount}个</div>` : ''}
-          </div>
-          <h2 class="text-lg font-medium text-coffee-600 mb-1">生词收藏本</h2>
-          <p class="text-sm text-coffee-400">${bookmarkCount > 0 ? '复习收藏的难点词汇' : '暂无收藏单词'}</p>
-        </div>
+        <button type="button" class="home-card text-left bg-white rounded-3xl p-5 shadow-md border border-cream-300 cursor-pointer transition-all duration-300 ${bookmarkCount === 0 ? 'opacity-60' : ''} hover:-translate-y-1 hover:shadow-lg"
+             onclick="goToBookmarks()" ${bookmarkCount ? '' : 'disabled'}>
+          <span class="flex items-start justify-between mb-3">
+            <span class="text-3xl">⭐</span>
+            ${bookmarkCount > 0 ? `<span class="text-xs px-2 py-1 rounded-full bg-yellow-100 text-yellow-600">${bookmarkCount}个</span>` : ''}
+          </span>
+          <span class="block text-lg font-medium text-coffee-600 mb-1">生词收藏本</span>
+          <span class="block text-sm text-coffee-400">${bookmarkCount > 0 ? '复习收藏的难点词汇' : '暂无收藏单词'}</span>
+        </button>
 
         <!-- 学习日历 -->
-        <div class="home-card bg-white rounded-3xl p-5 shadow-md border border-cream-300 cursor-pointer transition-all duration-300 hover:-translate-y-1 hover:shadow-lg"
+        <button type="button" class="home-card text-left bg-white rounded-3xl p-5 shadow-md border border-cream-300 cursor-pointer transition-all duration-300 hover:-translate-y-1 hover:shadow-lg"
              onclick="startCalendar()">
-          <div class="flex items-start justify-between mb-3">
-            <div class="text-3xl">📅</div>
-          </div>
-          <h2 class="text-lg font-medium text-coffee-600 mb-1">学习日历</h2>
-          <p class="text-sm text-coffee-400">记录每天的学习足迹</p>
-        </div>
+          <span class="flex items-start justify-between mb-3">
+            <span class="text-3xl">📅</span>
+          </span>
+          <span class="block text-lg font-medium text-coffee-600 mb-1">学习日历</span>
+          <span class="block text-sm text-coffee-400">记录每天的学习足迹</span>
+        </button>
 
         <!-- 词汇状态总览 -->
-        <div class="home-card bg-white rounded-3xl p-5 shadow-md border border-cream-300 cursor-pointer transition-all duration-300 hover:-translate-y-1 hover:shadow-lg"
+        <button type="button" class="home-card text-left bg-white rounded-3xl p-5 shadow-md border border-cream-300 cursor-pointer transition-all duration-300 hover:-translate-y-1 hover:shadow-lg"
              onclick="goToOverview()">
-          <div class="flex items-start justify-between mb-3">
-            <div class="text-3xl">📊</div>
-            <div class="text-xs px-2 py-1 rounded-full bg-cream-200 text-coffee-500">${statusCount.permanent}/${totalWords}</div>
-          </div>
-          <h2 class="text-lg font-medium text-coffee-600 mb-1">词汇状态总览</h2>
-          <p class="text-sm text-coffee-400">查看全部词汇掌握情况</p>
-          <div class="mt-3 flex justify-center">
+          <span class="flex items-start justify-between mb-3">
+            <span class="text-3xl">📊</span>
+            <span class="text-xs px-2 py-1 rounded-full bg-cream-200 text-coffee-500">${statusCount.permanent}/${totalWords}</span>
+          </span>
+          <span class="block text-lg font-medium text-coffee-600 mb-1">词汇状态总览</span>
+          <span class="block text-sm text-coffee-400">查看全部词汇掌握情况</span>
+          <span class="mt-3 flex justify-center">
           <svg viewBox="0 0 36 36" class="w-16 h-16">
             <!-- 底层完整底色环 -->
             <circle cx="18" cy="18" r="15.9" fill="none" stroke="#E8DDD4" stroke-width="3"></circle>
@@ -203,8 +212,8 @@ async function renderHomeView() {
             <!-- 中间固定图标 -->
            <text x="18" y="20.5" text-anchor="middle" font-size="6">📊</text>
           </svg>
-          </div>
-        </div>
+          </span>
+        </button>
       </div>
 
       <!-- ========== 页面最底部来源标注（整页底端，不在卡片里） ========== -->
@@ -221,4 +230,5 @@ async function renderHomeView() {
       </div>
     </div>
   `;
+  updateHomeLearningDay(today);
 }

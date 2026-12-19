@@ -1,77 +1,49 @@
 // ========== 词汇总览页面（异步） ==========
 
-const PAGE_SIZE = 48;  // 每页显示 50 个单词
+const PAGE_SIZE = 48;
+
+function getOverviewScope() {
+    const allWords = Object.values(allVocabularySets).flat();
+    const level = { primary: '初级', intermediate: '中级' }[state.levelFilter];
+    const levelFilteredWords = level ? allWords.filter(word => word.level === level) : allWords;
+    const today = getToday();
+    const learnedToday = getTodayLearnedIds(today);
+    const bookmarkedIds = new Set(bookmarkedWords.map(bookmark => bookmark.wordId));
+    const statusById = new Map(levelFilteredWords.map(word => [word.id, getWordStatus(word.id, today)]));
+
+    const rawKeyword = state.searchKeyword.trim();
+    const keyword = rawKeyword.toLowerCase();
+    const searchedWords = rawKeyword ? levelFilteredWords.filter(word =>
+        word.korean.includes(rawKeyword) ||
+        word.roman.toLowerCase().includes(keyword) ||
+        word.meaning.toLowerCase().includes(keyword)
+    ) : levelFilteredWords;
+
+    const bookmarked = searchedWords.filter(word => bookmarkedIds.has(word.id));
+    const filter = state.selectedFilter;
+    let filteredWords;
+    if (filter === 'all') filteredWords = searchedWords;
+    else if (filter === 'bookmarked') filteredWords = bookmarked;
+    else if (filter === 'mastered') filteredWords = searchedWords.filter(word => learnedToday.has(word.id));
+    else filteredWords = searchedWords.filter(word => statusById.get(word.id) === filter);
+
+    return { levelFilteredWords, rawKeyword, bookmarkedIds, bookmarkedCount: bookmarked.length,
+        filteredWords, statusById, learnedToday };
+}
 
 async function renderOverviewView() {
-    // 汇总所有单词
-    let allWords = [];
-    for (const setKey of sortedSetKeys) {
-      allWords = allWords.concat(allVocabularySets[setKey] || []);
+    const { levelFilteredWords, rawKeyword, bookmarkedIds, bookmarkedCount, filteredWords,
+        statusById, learnedToday } = getOverviewScope();
+    const statusCount = { new: 0, learning: 0, permanent: 0, review: 0, today: 0 };
+    for (const word of levelFilteredWords) {
+        const status = statusById.get(word.id);
+        if (status === 'new') statusCount.new++;
+        else if (status === 'permanent') statusCount.permanent++;
+        else statusCount.learning++;
+        if (status === 'review') statusCount.review++;
+        if (learnedToday.has(word.id)) statusCount.today++;
     }
-  
-    // 先按等级过滤出当前范围内的单词
-    let levelFilteredWords = allWords;
-    if (state.levelFilter === 'primary') {
-      levelFilteredWords = allWords.filter(w => w.level === '初级');
-    } else if (state.levelFilter === 'intermediate') {
-      levelFilteredWords = allWords.filter(w => w.level === '中级');
-    }
-  
-    const statusCount = { new: 0, learning: 0, permanent: 0, review: 0, mastered: 0 };
-    levelFilteredWords.forEach(w => {
-      const s = getWordStatus(w.id);
-      if (s === 'permanent') {
-        statusCount.permanent++;
-      } else if (s === 'review') {
-        statusCount.review++;
-        statusCount.learning++;
-      } else if (s === 'mastered') {
-        statusCount.mastered++;
-        statusCount.learning++;
-      } else if (s === 'new') {
-        statusCount.new++;
-      } else {
-        statusCount.learning++;
-      }
-    });
-  
-    const total = allWords.length;
-  
-    let filteredWords = allWords;
-  
-    // 先按等级过滤
-    if (state.levelFilter === 'primary') {
-      filteredWords = filteredWords.filter(w => w.level === '初级');
-    } else if (state.levelFilter === 'intermediate') {
-      filteredWords = filteredWords.filter(w => w.level === '中级');
-    }
-  
-    // 再按状态过滤（基于已等级筛选的结果）
-    if (state.selectedFilter === 'new') {
-      filteredWords = levelFilteredWords.filter(w => getWordStatus(w.id) === 'new');
-    } else if (state.selectedFilter === 'review') {
-      filteredWords = levelFilteredWords.filter(w => getWordStatus(w.id) === 'review');
-    } else if (state.selectedFilter === 'mastered') {
-      filteredWords = levelFilteredWords.filter(w => getWordStatus(w.id) === 'mastered');
-    } else if (state.selectedFilter === 'permanent') {
-      filteredWords = levelFilteredWords.filter(w => getWordStatus(w.id) === 'permanent');
-    } else if (state.selectedFilter === 'bookmarked') {
-      filteredWords = levelFilteredWords.filter(w => bookmarkedWords.some(item => item.word === w.korean));
-    } else {
-      filteredWords = levelFilteredWords;  // 'all' 状态
-    }
-  
-    // 应用搜索过滤
-    const rawKeyword = state.searchKeyword.trim();
-    const lowerKeyword = rawKeyword.toLowerCase();
-    if (rawKeyword) {
-      filteredWords = filteredWords.filter(w =>
-        w.korean.includes(rawKeyword) ||
-        w.roman.toLowerCase().includes(lowerKeyword) ||
-        w.meaning.toLowerCase().includes(lowerKeyword)
-      );
-    }
-  
+
     // ===== 分页逻辑 =====
     const totalPages = Math.ceil(filteredWords.length / PAGE_SIZE);
     // 确保当前页码有效
@@ -138,7 +110,7 @@ async function renderOverviewView() {
             ${(()=>{
               const total = levelFilteredWords.length;
               const pNew = total > 0 ? (statusCount.new / total) * 100 : 0;
-              const pLearning = total > 0 ? ((statusCount.mastered + statusCount.review) / total) * 100 : 0;
+              const pLearning = total > 0 ? (statusCount.learning / total) * 100 : 0;
               const pPermanent = total > 0 ? (statusCount.permanent / total) * 100 : 0;
               const dispLearning = Math.max(0.3, pLearning);
               const dispPermanent = Math.max(0.3, pPermanent);
@@ -178,7 +150,7 @@ async function renderOverviewView() {
             </div>
           </div>
           <div class="text-xs text-coffee-400 text-center mt-2">
-            待复习 ${statusCount.review} 词 · 今日已学 ${statusCount.mastered} 词
+            待复习 ${statusCount.review} 词 · 今日已学 ${statusCount.today} 词
           </div>
         </div>
   
@@ -194,13 +166,13 @@ async function renderOverviewView() {
             待复习 (${statusCount.review})
           </button>
           <button onclick="setFilter('mastered')" class="px-3 py-1.5 rounded-full text-sm transition-all ${state.selectedFilter === 'mastered' ? 'bg-coffee-400 text-white' : 'bg-cream-200 text-coffee-500 hover:bg-cream-300'}">
-            今日已学 (${statusCount.mastered})
+            今日已学 (${statusCount.today})
           </button>
           <button onclick="setFilter('permanent')" class="px-3 py-1.5 rounded-full text-sm transition-all ${state.selectedFilter === 'permanent' ? 'bg-green-500 text-white' : 'bg-cream-200 text-coffee-500 hover:bg-cream-300'}">
             已掌握 (${statusCount.permanent})
           </button>
           <button onclick="setFilter('bookmarked')" class="px-3 py-1.5 rounded-full text-sm transition-all ${state.selectedFilter === 'bookmarked' ? 'bg-yellow-500 text-white' : 'bg-cream-200 text-coffee-500 hover:bg-cream-300'}">
-            已收藏 (${bookmarkedWords.length})
+            已收藏 (${bookmarkedCount})
           </button>
         </div>
   
@@ -218,26 +190,20 @@ async function renderOverviewView() {
         ` : `
         <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
           ${pageWords.map(w => {
-            const status = getWordStatus(w.id);
+            const status = statusById.get(w.id);
             const statusClass = status === 'permanent' ? 'bg-green-50 border-green-200' :
                                 status === 'mastered' ? 'bg-coffee-50 border-coffee-200' :
                                 status === 'review' ? 'bg-amber-50 border-amber-200' : 'bg-cream-50 border-cream-300';
-            const statusText = status === 'permanent' ? '永久掌握' :
-                               status === 'mastered' ? '今日已学' :
-                               status === 'review' ? '待复习' : '未学习';
-            const statusBadgeClass = status === 'permanent' ? 'bg-green-100 text-green-600' :
-                                     status === 'mastered' ? 'bg-coffee-100 text-coffee-600' :
-                                     status === 'review' ? 'bg-amber-100 text-amber-600' : 'bg-cream-200 text-coffee-400';
             return `
-              <div class="p-3 rounded-xl ${statusClass} border cursor-pointer hover:shadow-md transition-all"
+              <button type="button" class="min-w-0 break-words p-3 rounded-xl ${statusClass} border text-left cursor-pointer hover:shadow-md transition-all"
                    onclick="startLearnWord('${w.id}')">
-                <div class="flex justify-between items-start mb-1">
+                <span class="flex justify-between items-start mb-1">
                   <span class="font-medium text-coffee-600 text-sm">${w.korean}</span>
-                  ${bookmarkedWords.some(item => item.word === w.korean) ? '<span class="text-yellow-500 text-xs">⭐</span>' : ''}
-                </div>
-                <p class="text-xs text-coffee-400 mb-2">${w.meaning}</p>
-                <span class="text-xs px-2 py-0.5 rounded-full ${statusBadgeClass}">${statusText}</span>
-              </div>
+                  ${bookmarkedIds.has(w.id) ? '<span class="text-yellow-500 text-xs">⭐</span>' : ''}
+                </span>
+                <span class="block text-xs text-coffee-400 mb-2">${w.meaning}</span>
+                <span class="text-xs px-2 py-0.5 rounded-full ${learningStatusBadgeClasses[status]}">${learningStatusLabels[status]}</span>
+              </button>
             `;
           }).join('')}
         </div>
@@ -268,50 +234,7 @@ function changeOverviewPage(delta) {
     const newPage = state.overviewPage + delta;
     if (newPage < 1) return;
     
-    // 重新计算总页数（需要重新获取筛选结果）
-    let allWords = [];
-    for (const setKey of sortedSetKeys) {
-        allWords = allWords.concat(allVocabularySets[setKey] || []);
-    }
-    
-    let levelFilteredWords = allWords;
-    if (state.levelFilter === 'primary') {
-        levelFilteredWords = allWords.filter(w => w.level === '初级');
-    } else if (state.levelFilter === 'intermediate') {
-        levelFilteredWords = allWords.filter(w => w.level === '中级');
-    }
-    
-    let filteredWords = allWords;
-    if (state.levelFilter === 'primary') {
-        filteredWords = filteredWords.filter(w => w.level === '初级');
-    } else if (state.levelFilter === 'intermediate') {
-        filteredWords = filteredWords.filter(w => w.level === '中级');
-    }
-    
-    if (state.selectedFilter === 'new') {
-        filteredWords = levelFilteredWords.filter(w => getWordStatus(w.id) === 'new');
-    } else if (state.selectedFilter === 'review') {
-        filteredWords = levelFilteredWords.filter(w => getWordStatus(w.id) === 'review');
-    } else if (state.selectedFilter === 'mastered') {
-        filteredWords = levelFilteredWords.filter(w => getWordStatus(w.id) === 'mastered');
-    } else if (state.selectedFilter === 'permanent') {
-        filteredWords = levelFilteredWords.filter(w => getWordStatus(w.id) === 'permanent');
-    } else if (state.selectedFilter === 'bookmarked') {
-        filteredWords = levelFilteredWords.filter(w => bookmarkedWords.some(item => item.word === w.korean));
-    } else {
-        filteredWords = levelFilteredWords;
-    }
-    
-    const rawKeyword = state.searchKeyword.trim();
-    const lowerKeyword = rawKeyword.toLowerCase();
-    if (rawKeyword) {
-        filteredWords = filteredWords.filter(w =>
-            w.korean.includes(rawKeyword) ||
-            w.roman.toLowerCase().includes(lowerKeyword) ||
-            w.meaning.toLowerCase().includes(lowerKeyword)
-        );
-    }
-    
+    const { filteredWords } = getOverviewScope();
     const totalPages = Math.ceil(filteredWords.length / PAGE_SIZE);
     if (newPage > totalPages) return;
     
