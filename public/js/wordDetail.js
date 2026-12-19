@@ -38,11 +38,11 @@ async function renderWordDetailView(targetWord) {
   elements.app.innerHTML = `
     <div>
       <header class="mb-6">
-        <button onclick="goToOverview()" class="flex items-center text-coffee-400 hover:text-coffee-500 transition-colors">
+        <button ${state.calendarDetailOrigin ? 'onclick="returnToCalendar()" data-calendar-detail-back' : 'onclick="goToOverview()"'} class="flex items-center text-coffee-400 hover:text-coffee-500 transition-colors">
           <svg class="w-5 h-5 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
           </svg>
-          返回词汇总览
+          ${state.calendarDetailOrigin ? '返回学习日历' : '返回词汇总览'}
         </button>
       </header>
 

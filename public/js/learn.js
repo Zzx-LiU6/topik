@@ -14,26 +14,26 @@ function knownReviewDates(progress) {
 }
 
 function emptyLearningDay() {
-    return { newCount: 0, reviewCount: 0, permanentCount: 0, wordIds: new Set() };
+    return { events: { new: new Set(), review: new Set(), permanent: new Set() }, wordIds: new Set() };
 }
 
 function getLearningDays(firstDate, lastDate = firstDate) {
     const days = new Map();
-    function count(date, field, wordId) {
+    function recordEvent(date, category, wordId) {
         if (!date || date < firstDate || date > lastDate) return;
         if (!days.has(date)) days.set(date, emptyLearningDay());
         const day = days.get(date);
-        day[field]++;
+        day.events[category].add(wordId);
         day.wordIds.add(wordId);
     }
     for (const [wordId, progress] of Object.entries(wordProgress)) {
-        count(progress.firstLearnedDate, 'newCount', wordId);
+        recordEvent(progress.firstLearnedDate, 'new', wordId);
         if (firstDate === lastDate) {
-            if (hasReviewedOn(progress, firstDate)) count(firstDate, 'reviewCount', wordId);
+            if (hasReviewedOn(progress, firstDate)) recordEvent(firstDate, 'review', wordId);
         } else {
-            for (const date of new Set(knownReviewDates(progress))) count(date, 'reviewCount', wordId);
+            for (const date of knownReviewDates(progress)) recordEvent(date, 'review', wordId);
         }
-        count(progress.permanentDate, 'permanentCount', wordId);
+        recordEvent(progress.permanentDate, 'permanent', wordId);
     }
     return days;
 }
@@ -417,23 +417,20 @@ const debounceSearch = debounce(function(keyword) {
     renderCurrentView();
 }, 500);
   
-// 总览点击单词：打开独立详情页，不进入背诵、不会弹出完成弹窗
+// 从总览或日历打开独立详情页。
 async function startLearnWord(wordId) {
-    // 遍历所有套装，找到匹配的单词
-    let word = null;
-    for (const setKey of sortedSetKeys) {
-      const found = allVocabularySets[setKey]?.find(w => w.id === wordId);
-      if (found) {
-        word = found;
-        break;
-      }
-    }
+    const word = businessStorage.getWord(wordId);
     if (!word) {
       goHome();
       return;
     }
-    // 切换到单词详情视图
+    const origin = state.currentView === 'calendar' ?
+        { date: state.selectedDate, category: state.calendarCategory, wordId } : null;
+    state.calendarDetailOrigin = origin;
     state.currentView = 'wordDetail';
     state.targetWord = word;
-    renderCurrentView();
+    await renderCurrentView();
+    if (origin && state.currentView === 'wordDetail' && state.calendarDetailOrigin === origin) {
+        elements.app.querySelector('[data-calendar-detail-back]')?.focus();
+    }
 }

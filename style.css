@@ -103,6 +103,10 @@ body.dark .flashcard-secondary {
 }
 
 /* ===== 日历统计卡片 - 暗色模式适配 ===== */
+body.dark #calendar-date-input {
+  color-scheme: dark;
+}
+
 body.dark .bg-green-50 {
   background-color: rgba(34, 197, 94, 0.15) !important;
 }

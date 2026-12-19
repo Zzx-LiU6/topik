@@ -95,6 +95,18 @@ def day_data(page, date):
     }""", date)
 
 
+def calendar_words(page, category, expected_ids):
+    card = page.locator(f'[data-calendar-category="{category}"]')
+    if card.get_attribute("aria-pressed") != "true":
+        card.click()
+    expect(card).to_have_attribute("aria-pressed", "true")
+    expect(card).to_contain_text("已选")
+    expect(card.locator("span").first).to_have_text(str(len(expected_ids)))
+    rows = page.locator("[data-calendar-word-id]")
+    expect(rows).to_have_count(len(expected_ids))
+    assert sorted(rows.evaluate_all("rows => rows.map(row => row.dataset.calendarWordId)")) == sorted(expected_ids)
+
+
 def schedule(context, url):
     first_date = "2024-02-28"
     page = open_on(context, url, first_date)
@@ -200,9 +212,18 @@ def historical_statistics(context, url):
     for entry in ("首次学习 2025-01-01", "复习 2025-01-03", f"复习 {DAY}", f"彻底掌握 {DAY}"):
         expect(page.get_by_text(entry, exact=False)).to_be_visible()
     home(page)
+    before_calendar = archive(page)
     click_action(page, "startCalendar()")
     click_action(page, f"selectCalendarDate('{DAY}')")
     expect(page.get_by_text("当天学习 4 词", exact=True)).to_be_visible()
+    expect(page.locator('[data-calendar-category="new"]')).to_have_attribute("aria-pressed", "true")
+    calendar_words(page, "new", ["set1-1", "set1-3"])
+    calendar_words(page, "review", ["set1-2", "set1-4"])
+    calendar_words(page, "permanent", ["set1-3", "set1-4"])
+    click_action(page, "selectCalendarDate('2025-01-03')")
+    calendar_words(page, "review", ["set1-2", "set1-4"])
+    expect(page.get_by_text("当天学习 2 词", exact=True)).to_be_visible()
+    assert archive(page) == before_calendar
     home(page)
     jump(page, "2025-01-09")
     page.locator(REVIEW).click()
@@ -220,6 +241,17 @@ def historical_statistics(context, url):
     assert day_data(page, "2024-12-30") == [0,2,0,2]
     assert day_data(page, "2024-12-29") == [0,0,0,0]
     home(page)
+    before_calendar = archive(page)
+    click_action(page, "startCalendar()")
+    page.locator("#calendar-date-input").fill("2024-12-25")
+    calendar_words(page, "new", ["set1-5", "set1-8"])
+    page.locator("#calendar-date-input").fill("2024-12-30")
+    calendar_words(page, "review", ["set1-5", "set1-8"])
+    page.locator("#calendar-date-input").fill("2024-12-29")
+    calendar_words(page, "review", [])
+    expect(page.get_by_text("当天没有可显示的学习记录", exact=True)).to_be_visible()
+    assert archive(page) == before_calendar
+    home(page)
     page.reload()
     ready(page)
     saved = archive(page)["profile"]
@@ -235,6 +267,85 @@ def historical_statistics(context, url):
             assert day_data(target, date) == day_data(page, date)
         assert not errors, errors
     no_legacy(page)
+
+
+def calendar_navigation(context, url):
+    page = open_on(context, url, "2024-12-31T23:59:58")
+    page.set_viewport_size({"width": 320, "height": 640})
+    record = dict(item("set1-1"), firstLearnedDate="2024-12-31",
+                  lastReviewDate="2024-12-31", nextReviewDate="2025-01-04",
+                  reviewCount=2, reviewHistory=["2024-12-31", "2024-12-31"])
+    seed(page, url, progress=[record], preferences={"darkMode": True})
+    before = archive(page)
+    click_action(page, "startCalendar()")
+    picker = page.locator("#calendar-date-input")
+    selected_day = page.locator('[data-calendar-date][aria-pressed="true"]')
+    expect(picker).to_have_value("2024-12-31")
+    expect(selected_day).to_have_attribute("aria-current", "date")
+    expect(page.locator("body.dark")).to_have_count(1)
+    expect(picker).to_have_css("color-scheme", "dark")
+    expect(page.get_by_text("当天学习 1 词", exact=True)).to_be_visible()
+
+    next_day = button(page, "下一天")
+    next_day.focus()
+    page.keyboard.press("Space")
+    expect(picker).to_have_value("2025-01-01")
+    expect(next_day).to_be_focused()
+    expect(page.get_by_text("当天没有可显示的学习记录", exact=True)).to_be_visible()
+    page.keyboard.press("Shift+Tab")
+    expect(button(page, "上一天")).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(picker).to_have_value("2024-12-31")
+
+    page.clock.run_for(2500)
+    expect(picker).to_have_value("2024-12-31")
+    expect(selected_day).not_to_have_attribute("aria-current", "date")
+    button(page, "返回今天").click()
+    expect(picker).to_have_value("2025-01-01")
+    expect(selected_day).to_have_attribute("aria-current", "date")
+
+    picker.fill("2024-01-31")
+    button(page, "下个月").click()
+    expect(picker).to_have_value("2024-02-29")
+    expect(button(page, "下个月")).to_be_focused()
+    next_day.click()
+    expect(picker).to_have_value("2024-03-01")
+    button(page, "上一天").click()
+    expect(picker).to_have_value("2024-02-29")
+    picker.fill("2025-03-31")
+    button(page, "上个月").click()
+    expect(picker).to_have_value("2025-02-28")
+    expect(page.get_by_text("当天没有可显示的学习记录", exact=True)).to_be_visible()
+
+    picker.fill("2024-12-31")
+    calendar_words(page, "review", ["set1-1"])
+    review_card = page.locator('[data-calendar-category="review"]')
+    expect(review_card).to_be_focused()
+    expect(review_card).to_have_css("background-color", "rgba(245, 158, 11, 0.15)")
+    word_link = page.locator('[data-calendar-word-id="set1-1"]')
+    expected = page.evaluate("businessStorage.getWord('set1-1')")
+    expect(word_link.locator('[lang="ko"]')).to_have_text(expected["korean"])
+    expect(word_link).to_contain_text(expected["meaning"])
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    page.keyboard.press("Tab")  # 彻底掌握卡片
+    page.keyboard.press("Tab")
+    expect(word_link).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(page.get_by_role("heading", name="单词详情")).to_be_visible()
+    expect(button(page, "返回学习日历")).to_be_focused()
+    page.keyboard.press("Space")
+    expect(picker).to_have_value("2024-12-31")
+    expect(review_card).to_have_attribute("aria-pressed", "true")
+    expect(word_link).to_be_focused()
+    expect(word_link).to_be_in_viewport()
+
+    home(page)
+    click_action(page, "goToOverview()")
+    click_action(page, "startLearnWord('set1-1')")
+    click_action(page, "goToOverview()")
+    expect(page.locator("#search-input")).to_be_visible()
+    assert urlsplit(page.url).fragment == "overview"
+    assert archive(page) == before
 
 
 def wrong_and_review_modes(context, url):
@@ -490,7 +601,7 @@ def midnight_after_cutover(context, url):
 
 
 def main():
-    cases = (schedule, historical_statistics, wrong_and_review_modes, midnight_and_filters,
+    cases = (schedule, historical_statistics, calendar_navigation, wrong_and_review_modes, midnight_and_filters,
              transaction_guards, empty_review, midnight_after_cutover)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", required=True)

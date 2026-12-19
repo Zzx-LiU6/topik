@@ -23,9 +23,9 @@ let state = {
   levelFilter: 'all',
   wrongWords: [],
   wrongViewMode: 'list',
-  calendarYear: new Date().getFullYear(),
-  calendarMonth: new Date().getMonth() + 1,
   selectedDate: null,
+  calendarCategory: 'new',
+  calendarDetailOrigin: null,
   darkMode: false
 };
 
