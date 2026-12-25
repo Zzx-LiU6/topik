@@ -5,7 +5,7 @@ import json
 import re
 from copy import deepcopy
 
-from smoke_production import VOCABULARY, click_action, expect, profile_operation, ready, sync_playwright, wait_for_save
+from smoke_production import VOCABULARY, click_action, expect, path_for_set, profile_operation, ready, sync_playwright, wait_for_save
 
 
 WORDS = json.loads(VOCABULARY)
@@ -31,7 +31,7 @@ def seed(page, progress=None, set_number=1, bookmarks=None, wrong=None):
     by_korean = {value["korean"]: key for key, value in BY_ID.items()}
     profile_operation(page, dict(
         progress=[{"wordId": key, **value} for key, value in (progress or {}).items()],
-        currentSet=set_number,
+        learningPath=path_for_set(set_number),
         bookmarks=[{"wordId": entry["wordId"], "category": entry["category"]} for entry in (bookmarks or [])],
         wrongWords=[{"wordId": by_korean[korean]} for korean in (wrong or [])]
     ))
@@ -79,7 +79,7 @@ def keyboard(page, key):
 
 
 def nav_with_history(page):
-    for start, target, target_complete in [(1, 2, False), (90, 91, True), (271, 272, False)]:
+    for start, target, target_complete in [(1, 2, False), (91, 92, True), (271, 272, False)]:
         records = {w["id"]: PERMANENT for w in WORDS[str(start)]}
         records.update({w["id"]: FUTURE for w in WORDS[str(target)][:1]})
         records[f"set{target}-2"] = PERMANENT
@@ -101,17 +101,17 @@ def nav_with_history(page):
             expect(page.get_by_text("本次操作未能保存。", exact=False)).to_be_visible()
             wait_for_save(page)
             page.evaluate("() => { IDBObjectStore.prototype.put = savedPut; }")
-            assert page.evaluate("state.currentSet") == 1 and storage(page) == before
+            assert page.evaluate("DanMeokLearningPaths.current(state.learningPath)") == 1 and storage(page) == before
             expect(page.locator("#completion-modal")).to_be_visible()
         page.locator("#load-new-set-btn").click()
         wait_for_save(page)
         after = storage(page)
-        assert after["profile"] == {**before["profile"], "currentSet": target}
-        assert after["meta"]["currentSet"] == target
+        assert after["profile"] == {**before["profile"], "learningPath": path_for_set(target)}
+        assert after["meta"]["learningPath"] == path_for_set(target)
         assert after["meta"]["revision"] == before["meta"]["revision"] + 1
         assert after["revisions"] == before["revisions"]
         assert progress(page) == records
-        if start == 90:
+        if start == 91:
             assert page.evaluate("[allVocabularySets['90'][0].level, allVocabularySets['91'][0].level]") == ["初级", "中级"]
         if target_complete:
             expect(page.locator("#completion-modal h2")).to_have_text("本套新词学习完成")
@@ -121,19 +121,19 @@ def nav_with_history(page):
                 assert len(WORDS["272"]) == 15
                 while page.locator("#completion-modal").is_hidden():
                     mark(page)
-                expect(page.locator("#completion-modal h2")).to_have_text("套装学习序列已完成")
+                expect(page.locator("#completion-modal h2")).to_have_text("已到中级最后一套")
                 expect(page.locator("#completion-description")).to_contain_text("仍有")
                 expect(page.locator("#load-new-set-btn")).to_be_hidden()
                 page.evaluate("loadNewSet()")
-                assert page.evaluate("state.currentSet") == 272
+                assert page.evaluate("DanMeokLearningPaths.current(state.learningPath)") == 272
                 assert all(progress(page)[key] == value for key, value in records.items())
                 assert len(storage(page)["profile"]["progress"]) == len(records) + len(WORDS["272"]) - 2
         page.goto(page.url.split("#")[0])
         ready(page)
-        assert storage(page)["profile"]["currentSet"] == target
+        assert storage(page)["profile"]["learningPath"] == path_for_set(target)
         if target == 272:
             click_action(page, "startLearnNew()")
-            expect(page.locator("#completion-modal h2")).to_have_text("套装学习序列已完成")
+            expect(page.locator("#completion-modal h2")).to_have_text("已到中级最后一套")
 
 
 def practice_only(page):

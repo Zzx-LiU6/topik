@@ -164,25 +164,8 @@ def import_boundaries(context, url):
     history["reviewCount"] = 25
     legacy = {"wordProgress": {"set1-1": history}, "currentSet": 1,
               "bookmarkedWords": [{"word": "가게", "category": "商店"}]}
-    upload(page, legacy)
-    preview(page)
-    accept(page)
-    assert row(page, "progress", "set1-1") == history
-    assert row(page, "bookmarks", "set1-1") == book("set1-1", "商店")
-
-    legacy = {**legacy, "wrongWords": ["set1-2"],
-              "bookmarkedWords": [{**legacy["bookmarkedWords"][0], "wordId": "set1-1"}]}
-    upload(page, legacy)
-    preview(page)
-    accept(page)
-    assert row(page, "bookmarks", "set1-1") == book("set1-1", "商店")
-    assert archive(page)["profile"]["wrongWords"] == [{"wordId": "set1-2"}]
-
-    for identity in ({"word": "가게", "wordId": "set1-2"},
-                     {"word": "가게", "wordId": "unknown"},
-                     {"word": "unknown", "wordId": "set1-1"}):
-        rejects_import(page, {**legacy, "bookmarkedWords": [{**identity, "category": "商店"}]}, "无法")
-
+    rejects_import(page, legacy, "与 V1.2 不兼容")
+    rejects_import(page, {**legacy, "wrongWords": ["set1-2"]}, "与 V1.2 不兼容")
     full = export(page)
     for count in (MAX_IMPORTED_COUNT + 1, 9007199254740991):
         extreme = {**history, "reviewCount": count}

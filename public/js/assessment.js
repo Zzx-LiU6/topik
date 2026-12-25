@@ -116,7 +116,7 @@ const assessment = (() => {
     dialog.showModal();
   }
 
-  async function create(type, mode, observed, origin) {
+  async function create(type, mode, observed, origin, retryScope) {
     const snapshot = await businessStorage.readProfile();
     if (origin !== viewRevision) return;
     if (!snapshot.ok || snapshot.value.meta.generation !== observed.generation) {
@@ -125,7 +125,12 @@ const assessment = (() => {
     }
     const { meta, profile, revisions } = snapshot.value;
     const progress = Object.fromEntries(profile.progress.map(record => [record.wordId, record]));
-    const { targets, inScope } = rules.wordPools(allVocabularySets, mode, progress, String(meta.currentSet), getToday());
+    const scope = mode === 'today' ? retryScope ?? {
+      level: meta.learningPath.level, set: DanMeokLearningPaths.current(meta.learningPath)
+    } : undefined;
+    const { targets, inScope } = rules.wordPools(
+      allVocabularySets, mode, progress, scope?.set, getToday(), meta.learningPath
+    );
     if (!targets.length) {
       showToast('当前范围没有可测验的词汇。');
       return;
@@ -146,11 +151,12 @@ const assessment = (() => {
     }
     const value = {
       type, mode, ...content, sessionId: crypto.randomUUID(), generation: observed.generation,
+      ...(scope ? { scope } : {}),
       rulesVersion: rules.version, status: 'active', index: 0, score: 0
     };
     const result = await businessStorage.commitAssessment({
       generation: observed.generation,
-      ...(mode === 'today' ? { expectedCurrentSetRevision: meta.currentSetRevision } : {}),
+      ...(mode === 'today' ? { expectedPathRevision: meta.pathRevision } : {}),
       checks: wordIds.map(key => ({ store: 'progress', key, expectedRevision: revisions.progress[key] ?? null })),
       changes: [{ ...target(type, observed), value }]
     });
@@ -173,7 +179,7 @@ const assessment = (() => {
       if (!latest.ok) failure(latest);
       else if (!sameSession(previous, latest.value) || active(latest.value)) {
         showToast('测验已在其他页面更新，请重新选择。');
-      } else await create(type, mode, latest.value, origin);
+      } else await create(type, mode, latest.value, origin, latest.value.value.scope);
     } finally {
       opening = false;
     }

@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 from regression_r1c2 import (
     INIT, LEARN, WORDS, archive, book, fail_store, item, replace, unfail, wait_save,
 )
-from smoke_production import click_action, expect, ready, sync_playwright
+from smoke_production import click_action, expect, learning_path, ready, sync_playwright
 
 
 WITHOUT_LEGACY = INIT.replace("if (!localStorage.getItem('topik_word_progress_v3'))", "if (false)")
@@ -122,7 +122,7 @@ def roundtrip(context, url):
     before = archive(source)
     data = export(source)
     assert archive(source) == before
-    assert data["format"] == FORMAT and data["version"] == 1
+    assert data["format"] == FORMAT and data["version"] == 2
     assert data["vocabulary"]["words"] == 5426 and data["vocabulary"]["sets"] == 272
     assert data["profile"] == strip_tokens(before["profile"])
     assert "generation" not in json.dumps(data) and "sessionId" not in json.dumps(data)
@@ -198,7 +198,7 @@ def import_validation(context, url):
         (dict(valid, profile=dict(profile, sessions=[invalid_session])), "不合法"),
         (dict(valid, profile=dict(profile, wrongWords=[])), "错题成员或掌握状态不一致"),
         (dict(valid, profile=dict(profile, schemaVersion=99)), "逻辑档案版本"),
-        (dict(wordProgress={}, currentSet=1, bookmarkedWords=["set999-999"]), "无法唯一对应"),
+        (dict(wordProgress={}, currentSet=1, bookmarkedWords=["set999-999"]), "与 V1.2 不兼容"),
         ('{"wordProgress":{"set1-1":{},"set1-\u0031":{}},"currentSet":1,"bookmarkedWords":[]}', "重复"),
     ]
     for data, message in broken:
@@ -221,19 +221,12 @@ def import_validation(context, url):
     legacy = dict(wordProgress={"set1-1": record}, currentSet=2, bookmarkedWords=[
         {"word": "가게", "category": "旧分类"}, "set1-2"
     ])
-    upload(page, dict(legacy, wrongWords=["가게"]))
-    preview(page)
-    expect(page.locator(DIALOG)).to_contain_text("旧版四字段")
-    accept(page)
-    current = archive(page)["profile"]
-    assert current["bookmarks"] == [book("set1-1", "旧分类"), book("set1-2", "未分类")]
-    assert current["wrongWords"] == [{"wordId": "set1-1"}] and not current["sessions"]
-    assert current["preferences"]["darkMode"]
-    upload(page, legacy)
-    preview(page)
-    expect(page.locator(DIALOG)).to_contain_text("清空当前错题")
-    accept(page)
-    assert archive(page)["profile"]["wrongWords"] == []
+    for old in (legacy, dict(legacy, wrongWords=["가게"]), dict(valid, version=1)):
+        upload(page, old)
+        expect(page.locator(DIALOG)).to_contain_text("与 V1.2 不兼容")
+        expect(name(page, "确认覆盖并导入")).to_have_count(0)
+        name(page, "关闭").click()
+        assert archive(page) == before
     assert_no_legacy(page)
 
 
@@ -254,7 +247,7 @@ def valid_legacy_cutover(context, url):
     name(page, "确认启用空档案").click()
     expect(page.locator("#app h1").filter(has_text="단어 먹방")).to_be_visible()
     current = archive(page)
-    assert current["profile"]["currentSet"] == 1
+    assert current["profile"]["learningPath"] == learning_path()
     assert current["profile"]["wrongWords"] == current["profile"]["bookmarks"] == []
     assert page.evaluate("Object.fromEntries(Object.entries(localStorage))") == legacy
 
@@ -266,7 +259,7 @@ def conflicts_and_failures(context, url):
     ready(page)
     previous = archive(page)
     data = export(page)
-    empty = dict(data, profile=dict(data["profile"], currentSet=1, progress=[], bookmarks=[], wrongWords=[], sessions=[]))
+    empty = dict(data, profile=dict(data["profile"], learningPath=learning_path(), progress=[], bookmarks=[], wrongWords=[], sessions=[]))
 
     upload(page, empty)
     preview(page)
@@ -351,7 +344,7 @@ def reset(context, url):
     expect(page.get_by_text("已永久重置学习档案，主题偏好已保留。", exact=True)).to_be_visible()
     after = archive(page)
     assert after["meta"]["generation"] != before["meta"]["generation"]
-    assert after["profile"] == dict(schemaVersion=4, currentSet=1, progress=[], bookmarks=[], wrongWords=[],
+    assert after["profile"] == dict(schemaVersion=5, learningPath=learning_path(), progress=[], bookmarks=[], wrongWords=[],
                                     sessions=[], preferences={"darkMode": True})
     page.reload()
     ready(page)
@@ -403,7 +396,7 @@ def cutover_and_restricted(context, url):
     page.evaluate("() => { IDBObjectStore.prototype.add = realAdd; }")
     name(page, "确认启用空档案").click()
     expect(page.locator("#app h1").filter(has_text="단어 먹방")).to_be_visible()
-    assert archive(page)["profile"]["currentSet"] == 1
+    assert archive(page)["profile"]["learningPath"] == learning_path()
     assert archive(page)["profile"]["bookmarks"] == []
     previous = archive(page)
     page.reload()

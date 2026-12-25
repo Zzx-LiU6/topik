@@ -14,7 +14,7 @@ async suffix => {
     nextReviewDate: '2025-01-02', reviewCount: history.length, reviewHistory: history
   });
   window.emptyProfile = () => ({
-    schemaVersion: 4, currentSet: 1, progress: [], bookmarks: [], wrongWords: [],
+    schemaVersion: 5, learningPath: DanMeokLearningPaths.initial(), progress: [], bookmarks: [], wrongWords: [],
     sessions: [], preferences: {darkMode: false}
   });
   window.put = (store, key, value, expectedRevision = null, expectedSessionId = null) =>
@@ -50,7 +50,7 @@ def validation_and_legacy(page):
       is(validation.validateProfile({...profile, wrongWords: [{wordId:'set1-1'}, {wordId:'set1-1'}]}, vocabulary),
         'invalid', 'duplicate wrong word');
       is(validation.validateProfile({...profile, preferences: {darkMode:'true'}}, vocabulary), 'invalid', 'bad bool');
-      is(validation.validateProfile({...profile, currentSet: 273}, vocabulary), 'invalid', 'unknown set');
+      is(validation.validateProfile({...profile, learningPath: {...profile.learningPath, positions:{primary:273,intermediate:91}}}, vocabulary), 'invalid', 'unknown set');
       const p = record('set1-1', ['2024-02-29','2024-02-29']);
       const full = {...profile, progress:[p], wrongWords:[{wordId:p.wordId}],
         bookmarks:[{wordId:p.wordId,category:'시험'}]};
@@ -134,7 +134,7 @@ def validation_and_legacy(page):
       require(inject.topik_wrong_words.status === 'unavailable' && inject.topik_dark_mode.value, 'per-key failure');
       await openFixture('legacy');
       require((await repo.loadActiveProfile()).code === 'NOT_INITIALIZED', 'database open alone does not activate');
-      require((await repo.initializeProfile(1)).ok, 'explicit test initialization');
+      require((await repo.initializeProfile()).ok, 'explicit test initialization');
       require(JSON.stringify({...localStorage}) === before, 'legacy untouched');
       connection.close();
     }""")
@@ -145,9 +145,9 @@ def transaction_cases(page):
     page.evaluate("""async () => {
       require(JSON.stringify(Array.from(connection.objectStoreNames).sort()) ===
         JSON.stringify(['meta','progress','bookmarks','wrongWords','sessions','preferences'].sort()), 'six stores');
-      const initial = await repo.initializeProfile(1, {darkMode:true});
+      const initial = await repo.initializeProfile({darkMode:true});
       require(initial.ok && initial.value.revision === 0, 'initialize profile');
-      require((await repo.initializeProfile(2)).code === 'CONFLICT', 'duplicate initialization rejected');
+      require((await repo.initializeProfile()).code === 'CONFLICT', 'duplicate initialization rejected');
       const generation = initial.value.generation;
       const commit = changes => repo.commitChanges({generation, changes});
       const p = record();
@@ -210,9 +210,9 @@ def transaction_cases(page):
       require((await repo.readRecord('wrongWords','set1-2')).value.revision === 3, 'deletion revision');
       require((await commit([put('wrongWords','set1-2',{wordId:'set1-2'})])).code === 'CONFLICT',
         'old absent read cannot resurrect record');
-      const pos = await repo.commitChanges({generation,changes:[],currentSet:{value:90,expectedRevision:0}});
-      require(pos.ok && pos.value.currentSet === 90, 'set update');
-      require((await repo.commitChanges({generation,changes:[],currentSet:{value:91,expectedRevision:0}})).code === 'CONFLICT',
+      const pos = await repo.commitChanges({generation,changes:[],pathChange:{next:true,expectedRevision:0}});
+      require(pos.ok && pos.value.learningPath.positions.primary === 2, 'set update');
+      require((await repo.commitChanges({generation,changes:[],pathChange:{level:'intermediate',expectedRevision:0}})).code === 'CONFLICT',
         'stale set update');
 
       const old = (await repo.loadActiveProfile()).value;
@@ -251,7 +251,7 @@ def transaction_cases(page):
       const metaTable = ['meta'];
       await DanMeokDatabase.run(connection, metaTable, 'readwrite',
         (tx,req) => req(tx.objectStore('meta').delete('active')));
-      require((await repo.initializeProfile(1)).code === 'INVALID_DATA', 'missing metadata cannot overwrite existing rows');
+      require((await repo.initializeProfile()).code === 'INVALID_DATA', 'missing metadata cannot overwrite existing rows');
       await DanMeokDatabase.run(connection, metaTable, 'readwrite',
         (tx,req) => req(tx.objectStore('meta').put({...replaced.value,schemaVersion:9})));
       require((await repo.loadActiveProfile()).code === 'UNSUPPORTED_VERSION', 'unsupported stored schema');
@@ -264,7 +264,7 @@ def concurrent_tabs(context, url):
     pages = [page_for(context, url), page_for(context, url)]
     for page in pages:
         page.evaluate(SETUP, "concurrent")
-    pages[0].evaluate("""async () => require((await repo.initializeProfile(1)).ok, 'shared first profile')""")
+    pages[0].evaluate("""async () => require((await repo.initializeProfile()).ok, 'shared first profile')""")
     for page in pages:
         page.evaluate("""async () => { window.meta = (await repo.loadActiveProfile()).value.meta; }""")
     # Start both requests before collecting either result. Both use the same starting view.
@@ -297,7 +297,7 @@ def upgrade_and_access(context, url):
     old.evaluate(SETUP, "upgrade")
     name = "r1c-upgrade"
     old.evaluate("""async () => {
-      require((await repo.initializeProfile(1)).ok, 'v1 profile');
+      require((await repo.initializeProfile()).ok, 'v1 profile');
       connection.onversionchange = null;
     }""")
     new = context.new_page()
@@ -315,7 +315,7 @@ def upgrade_and_access(context, url):
     assert new.evaluate("name => DanMeokDatabase.open(name)", name)["code"] == "UPGRADE_BLOCKED"
     old.evaluate("connection.close()")
     new.evaluate("name => openFixture(name)", name)
-    assert new.evaluate("async () => (await repo.loadActiveProfile()).value.meta.currentSet") == 1
+    assert new.evaluate("async () => (await repo.loadActiveProfile()).value.meta.learningPath.positions.primary") == 1
     assert old.evaluate("name => DanMeokDatabase.open(name)", name)["code"] == "UNSUPPORTED_VERSION"
     old.evaluate("""async name => {
       const original = Object.getOwnPropertyDescriptor(window,'indexedDB');
@@ -336,7 +336,7 @@ def upgrade_and_access(context, url):
 def large_profile(page):
     page.evaluate(SETUP, "large")
     result = page.evaluate("""async () => {
-      const initialized = await repo.initializeProfile(1);
+      const initialized = await repo.initializeProfile();
       const days = Array.from({length:60},(_,i) => new Date(Date.UTC(2020,0,i+1)).toISOString().slice(0,10));
       const rows = [...vocabulary.words].map(id => record(id,days));
       const start = performance.now();
@@ -380,7 +380,7 @@ def main():
                     case(page)
                 assert not errors, errors
                 print(f"PASS {case.__name__}")
-    assert len(SCRIPT_FILES) == 27 and "js/assessment-rules.js" in SCRIPT_FILES
+    assert len(SCRIPT_FILES) == 28 and {"js/assessment-rules.js", "js/learning-paths.js"} <= SCRIPT_FILES
 
 
 if __name__ == "__main__":

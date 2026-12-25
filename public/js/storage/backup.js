@@ -1,6 +1,6 @@
 const DanMeokBackup = (() => {
   const format = 'danmeok-backup';
-  const version = 1;
+  const version = 2;
   const maxBytes = 32 * 1024 * 1024;
   // One million reviews already exceeds 2,700 years at one review per day.
   const maxImportedReviewCount = 1_000_000;
@@ -21,7 +21,8 @@ const DanMeokBackup = (() => {
       const active = validation.resumableWrongReview(session, eligible);
       return active ? [active] : [];
     });
-    return { format, version, vocabulary, profile: { ...profile, sessions } };
+    return { format, version: profile.schemaVersion === validation.legacySchemaVersion ? 1 : version,
+      vocabulary, profile: { ...profile, sessions } };
   }
 
   function wrongReviewIds(profile) {
@@ -36,8 +37,7 @@ const DanMeokBackup = (() => {
     } catch {
       throw new Error('备份不是有效的 JSON。');
     }
-    // JSON.parse keeps only the last copy of an object key. Reject duplicates
-    // before accepting an older wordProgress object keyed by word ID.
+    // JSON.parse keeps only the last copy of an object key. Reject ambiguous backups.
     const fields = [];
     const tokens = /"(?:[^"\\]|\\.)*"|[{}\[\]:]/gs;
     for (const token of text.matchAll(tokens)) {
@@ -56,93 +56,44 @@ const DanMeokBackup = (() => {
     return data;
   }
 
-  function legacyProfile(data, sets, preferences) {
-    const required = ['wordProgress', 'currentSet', 'bookmarkedWords'];
-    const hasWrong = Object.hasOwn(data, 'wrongWords');
-    if (!required.every(key => Object.hasOwn(data, key)) ||
-        Object.keys(data).some(key => ![...required, 'wrongWords'].includes(key))) {
-      throw new Error('无法识别此旧版备份。仅支持已知的三字段或四字段格式。');
-    }
-    if (!validation.object(data.wordProgress) || !Array.isArray(data.bookmarkedWords) ||
-        (hasWrong && !Array.isArray(data.wrongWords))) throw new Error('旧版备份的记录结构无效。');
-    const words = Object.values(sets).flat();
-    if ([Object.keys(data.wordProgress), data.bookmarkedWords, data.wrongWords ?? []]
-      .some(records => records.length > words.length)) throw new Error('旧版备份包含过多记录。');
-    const byId = new Set(words.map(word => word.id));
-    const byName = new Map();
-    for (const word of words) {
-      byName.set(word.korean, byName.has(word.korean) ? null : word.id);
-    }
-    function resolve(label) {
-      const byKorean = byName.get(label);
-      if (byId.has(label) && (!byName.has(label) || byKorean === label)) return label;
-      if (!byId.has(label) && byKorean) return byKorean;
-      throw new Error('旧版备份含未知或无法唯一对应的词汇。');
-    }
-    const progress = Object.entries(data.wordProgress).map(([wordId, record]) => {
-      if (!validation.object(record) || (Object.hasOwn(record, 'wordId') && record.wordId !== wordId)) {
-        throw new Error('旧版学习记录无效。');
-      }
-      return { ...record, wordId };
-    });
-    const bookmarks = data.bookmarkedWords.map(entry => {
-      if (typeof entry === 'string') return { wordId: resolve(entry), category: '未分类' };
-      if (!validation.object(entry)) throw new Error('旧版收藏记录无效。');
-      const wordId = resolve(entry.word);
-      if (Object.hasOwn(entry, 'wordId') && entry.wordId !== wordId) {
-        throw new Error('旧版收藏记录的词汇 ID 与词条冲突或无法关联。');
-      }
-      return { wordId, category: entry.category };
-    });
-    const wrongWords = (data.wrongWords ?? []).map(label => ({ wordId: resolve(label) }));
-    return {
-      kind: hasWrong ? 'legacy-four' : 'legacy-three',
-      profile: { schemaVersion: validation.schemaVersion, currentSet: data.currentSet,
-        progress, bookmarks, wrongWords, sessions: [], preferences }
-    };
-  }
-
-  function decode(text, vocabulary, sets, preferences) {
+  function decode(text, vocabulary, sets) {
     const data = parseJson(text);
     if (!validation.object(data)) throw new Error('备份必须是一个 JSON 对象。');
-    const index = validation.vocabularyIndex(sets);
-    const incompatibleAssessments = [];
-    let candidate;
-    if (Object.hasOwn(data, 'format') || Object.hasOwn(data, 'version')) {
-      if (data.format !== format || data.version !== version) throw new Error('不支持此备份格式或版本。');
-      if (!validation.object(data.vocabulary) || data.vocabulary.version !== vocabulary.version ||
-          data.vocabulary.words !== vocabulary.words || data.vocabulary.sets !== vocabulary.sets) {
-        throw new Error('备份的词库版本与当前词库不一致。');
-      }
-      if (!validation.object(data.profile) || !Array.isArray(data.profile.sessions) ||
-          data.profile.sessions.length > validation.sessionTypes.length) throw new Error('备份档案或会话结构无效。');
-      const seenTypes = new Set();
-      const sessions = data.profile.sessions.flatMap((session, i) => {
-        if (!validation.object(session) || Object.hasOwn(session, 'generation') || Object.hasOwn(session, 'sessionId')) {
-          throw new Error('备份包含无效的会话结构或内部写入凭证。');
-        }
-        if (seenTypes.has(session.type)) throw new Error('备份含重复的测验或专项会话。');
-        seenTypes.add(session.type);
-        // Only used to run the shared validator. replaceProfile assigns new identities.
-        const record = { ...session, generation: 'backup', sessionId: 'backup-' + i };
-        if (validation.assessmentTypes.includes(session.type) && !Object.hasOwn(session, 'rulesVersion') &&
-            validation.validateSession(record, index).status === 'incompatible') {
-          incompatibleAssessments.push(session.type);
-          return [];
-        }
-        return [record];
-      });
-      candidate = { kind: 'complete', profile: { ...data.profile, sessions } };
-    } else {
-      candidate = legacyProfile(data, sets, preferences);
+    if (data.format !== format || data.version !== version) {
+      throw new Error('此备份格式或版本与 V1.2 不兼容。旧版备份仅供留存。');
     }
+    const index = validation.vocabularyIndex(sets);
+    if (!validation.object(data.vocabulary) || data.vocabulary.version !== vocabulary.version ||
+        data.vocabulary.words !== vocabulary.words || data.vocabulary.sets !== vocabulary.sets) {
+      throw new Error('备份的词库版本与当前词库不一致。');
+    }
+    if (!validation.object(data.profile) || !Array.isArray(data.profile.sessions) ||
+        data.profile.sessions.length > validation.sessionTypes.length) throw new Error('备份档案或会话结构无效。');
+    const seenTypes = new Set();
+    const incompatibleAssessments = [];
+    const sessions = data.profile.sessions.flatMap((session, i) => {
+      if (!validation.object(session) || Object.hasOwn(session, 'generation') || Object.hasOwn(session, 'sessionId')) {
+        throw new Error('备份包含无效的会话结构或内部写入凭证。');
+      }
+      if (seenTypes.has(session.type)) throw new Error('备份含重复的测验或专项会话。');
+      seenTypes.add(session.type);
+      // Only used to run the shared validator. replaceProfile assigns new identities.
+      const record = { ...session, generation: 'backup', sessionId: 'backup-' + i };
+      if (validation.assessmentTypes.includes(session.type) && !Object.hasOwn(session, 'rulesVersion') &&
+          validation.validateSession(record, index).status === 'incompatible') {
+        incompatibleAssessments.push(session.type);
+        return [];
+      }
+      return [record];
+    });
+    const candidate = { ...data.profile, sessions };
 
     for (const key of ['progress', 'bookmarks', 'wrongWords']) {
-      if (!Array.isArray(candidate.profile[key]) || candidate.profile[key].length > vocabulary.words) {
+      if (!Array.isArray(candidate[key]) || candidate[key].length > vocabulary.words) {
         throw new Error('备份记录缺失、结构无效或数量超出词库。');
       }
     }
-    const result = validation.validateProfile(candidate.profile, index);
+    const result = validation.validateProfile(candidate, index);
     if (!validation.usable(result)) {
       const labels = { invalid: '备份数据不合法', unsupported: '不支持此逻辑档案版本',
         unlinked: '备份含未知或无法关联的词汇', incompatible: '备份含不支持的测验规则版本' };
@@ -158,7 +109,7 @@ const DanMeokBackup = (() => {
         throw new Error('备份中的错题专项与错题成员或掌握状态不一致。');
       }
     }
-    return { kind: candidate.kind, profile: result.value, incompatibleAssessments };
+    return { profile: result.value, incompatibleAssessments };
   }
 
   function download(data, filename, limit = Infinity) {

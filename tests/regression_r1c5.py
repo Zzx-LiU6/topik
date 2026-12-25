@@ -55,7 +55,7 @@ def fresh_and_test_archive(context, url):
     ready(page)
     assert page.evaluate("databaseOpens") == ["danmeok"]
     first = archive(page)
-    assert first["profile"]["currentSet"] == 1 and not first["profile"]["progress"]
+    assert first["profile"]["learningPath"]["positions"] == {"primary": 1, "intermediate": 91} and not first["profile"]["progress"]
     click_action(page, "startLearnNew()")
     word(page, "set1-1")
     page.locator(LEARN).click()
@@ -90,7 +90,7 @@ def legacy_cleanup(context, url):
     name(page, "确认启用空档案").click()
     expect(page.locator("#app h1").filter(has_text="단어 먹방")).to_be_visible()
     baseline = archive(page)
-    assert baseline["profile"]["currentSet"] == 1
+    assert baseline["profile"]["learningPath"]["positions"] == {"primary": 1, "intermediate": 91}
     assert baseline["profile"]["progress"] == baseline["profile"]["wrongWords"] == []
     name(page, "管理旧版存储").click()
     name(page, "关闭").click()

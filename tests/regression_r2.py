@@ -289,7 +289,7 @@ def legacy_compatibility(context, url):
     page.reload()
     ready(page)
     profile = archive(page)["profile"]
-    core = dict(status="active", mode="today", index=1, score=1)
+    core = dict(status="active", mode="today", scope=dict(level="primary", set=1), index=1, score=1)
     meanings = [w["meaning"] for w in WORDS["1"][:5]]
     first = dict(wordId="set1-1", options=meanings[:4], correctIndex=0, userChoice=0, isCorrect=True)
     following = dict(wordId="set1-2", options=meanings[1:], correctIndex=0, userChoice=None, isCorrect=None)

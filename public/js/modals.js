@@ -9,16 +9,17 @@ function showCompletionModal() {
   if (!modal || mode !== state.mode || !mode || state.currentQueue.length) return;
   voicePlayback.stop();
 
-  const nextSet = sortedSetKeys[sortedSetKeys.indexOf(state.currentSetKey) + 1];
-  const setFinished = mode === 'new' && !nextSet;
+  const path = state.learningPath;
+  const { label, first, last } = DanMeokLearningPaths.levels[path.level];
+  const nextSet = DanMeokLearningPaths.next(path);
+  const setFinished = mode === 'new' && nextSet === null;
   const title = modal.querySelector('h2');
   const description = modal.querySelector('#completion-description');
   if (setFinished) {
-    const remaining = sortedSetKeys.reduce((count, key) => count + getNewWordsForSet(key).length, 0);
-    title.textContent = '套装学习序列已完成';
-    description.textContent = remaining
-      ? `已到最后一套。全词库仍有 ${remaining} 个未学习词，已保留原学习进度。`
-      : '已到最后一套。词汇的复习计划和彻底掌握状态均保留。';
+    let remaining = 0;
+    for (let set = first; set <= last; set++) remaining += getNewWordsForSet(set).length;
+    title.textContent = remaining ? `已到${label}最后一套` : `${label}新词学习完成`;
+    description.textContent = remaining ? `${label}仍有 ${remaining} 个未学习词。` : '本等级已没有未学习词。';
   } else if (mode === 'practice') {
     title.textContent = '本套重新练习完成';
     description.textContent = '本次练习未计入正式学习记录。';
@@ -27,6 +28,7 @@ function showCompletionModal() {
     description.textContent = '请选择下一步操作。';
   }
 
+  modal.dataset.pathRevision = businessStorage.pathRevision;
   modal.querySelector('#load-new-set-btn').style.display = mode === 'new' && nextSet ? '' : 'none';
   modal.querySelector('#practice-current-set-btn').style.display = mode === 'new' || mode === 'practice' ? '' : 'none';
   modal.classList.remove('hidden');
@@ -51,13 +53,14 @@ async function dismissCompletionModal(returnHome = false) {
 
 function canLeaveCompletedSet() {
   return getOpenDialog()?.id === 'completion-modal' &&
+    getOpenDialog().dataset.pathRevision === String(businessStorage.pathRevision) &&
     state.mode === getLearnMode() &&
     state.currentQueue.length === 0;
 }
 
 function practiceCurrentSet() {
   if (businessStorage.busy || !canLeaveCompletedSet() || !['new', 'practice'].includes(state.mode)) return;
-  const words = allVocabularySets[state.currentSetKey];
+  const words = DanMeokLearningPaths.words(allVocabularySets, state.learningPath);
   if (!words?.length) return;
   closeCompletionModal();
   state.currentView = 'practice';
@@ -66,14 +69,12 @@ function practiceCurrentSet() {
 }
 
 async function loadNewSet(event) {
-  if (event?.detail > 1 || !canLeaveCompletedSet() || state.mode !== 'new') return;
-  const index = sortedSetKeys.indexOf(state.currentSetKey);
-  const next = index >= 0 ? sortedSetKeys[index + 1] : null;
-  if (!next) return;
+  if (event?.detail > 1 || businessStorage.busy || !canLeaveCompletedSet() || state.mode !== 'new') return;
+  if (DanMeokLearningPaths.next(state.learningPath) === null) return;
   const origin = viewRevision;
-  const currentSet = { value: Number(next), expectedRevision: businessStorage.currentSetRevision };
-  const saved = await businessStorage.commit({ changes: [], currentSet });
-  if (saved && origin === viewRevision && canLeaveCompletedSet()) {
+  const pathChange = { next: true, expectedRevision: businessStorage.pathRevision };
+  const saved = await commitLearningPathChange(pathChange);
+  if (saved && origin === viewRevision && getOpenDialog()?.id === 'completion-modal') {
     closeCompletionModal();
     startLearnNew();
   }

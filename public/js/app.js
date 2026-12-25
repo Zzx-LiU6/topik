@@ -3,15 +3,13 @@
 // ========== 全局词库数据 ==========
 let allVocabularySets = {};          // 词库对象，键为套装编号字符串
 let sortedSetKeys = [];              // 有序套装键列表，如 ["1","2","3",...,"40"]
-const TOTAL_WORDS_PER_SET = 20;      // 固定为20，不再动态覆盖
 let vocabularyLoaded = false;        // 词库加载状态
 let vocabularyLoadError = null;      // 加载错误信息，用于友好提示
 
 // ========== 状态管理 ==========
 let state = {
   currentView: 'home',
-  currentSet: 1,
-  currentSetKey: '1',
+  learningPath: DanMeokLearningPaths.initial(),
   currentIndex: 0,
   currentQueue: [],
   reviewTotal: 0,
@@ -70,12 +68,13 @@ async function loadVocabularyData() {
         continue;
       }
 
+      const { primary, intermediate } = DanMeokLearningPaths.levels;
+      const level = Number(key) <= primary.last ? primary.label : intermediate.label;
       const validWords = [];
       for (let i = 0; i < words.length; i++) {
         const w = words[i];
         if (w && typeof w.id === 'string' && typeof w.korean === 'string' && w.korean.trim() !== '') {
           
-          const setNumber = parseInt(key, 10);
           validWords.push({
             id: w.id,
             korean: w.korean,
@@ -84,7 +83,7 @@ async function loadVocabularyData() {
             pos: w.pos || '词性未知',
             exampleKr: w.exampleKr || '',
             exampleCn: w.exampleCn || '',
-            level: setNumber <= 90 ? '初级' : '中级'   // ← 新增这一行
+            level
           });
         }
       }
@@ -152,7 +151,6 @@ async function init() {
   state.currentView = viewFromHash();
   routeReady = true;
   if (vocabularyLoaded && state.currentView === 'wrong') restoreBusinessWrongReview();
-  syncCurrentSetKey();
   await renderCurrentView();
   if (loading) loading.style.display = 'none';
 }
@@ -160,19 +158,6 @@ async function init() {
 function setupElements() {
   elements.app = document.getElementById('app');
   elements.completionModal = document.getElementById('completion-modal');
-}
-
-function syncCurrentSetKey() {
-  if (sortedSetKeys.length === 0) return;
-
-  const targetKey = String(state.currentSet);
-
-  if (sortedSetKeys.includes(targetKey)) {
-    state.currentSetKey = targetKey;
-  } else {
-    state.currentSetKey = sortedSetKeys[0];
-    state.currentSet = parseInt(sortedSetKeys[0], 10) || 1;
-  }
 }
 
 function exportProgress() {
@@ -203,7 +188,7 @@ function getWordsToReviewToday(today = getToday()) {
 
 function getNewWordsForSet(setKey) {
   if (!vocabularyLoaded) return [];
-  const words = allVocabularySets[setKey] || [];
+  const words = DanMeokLearningPaths.words(allVocabularySets, state.learningPath, setKey);
   return words.filter(w => {
     const progress = wordProgress[w.id];
     if (!progress) return true;
@@ -214,7 +199,7 @@ function getNewWordsForSet(setKey) {
 
 function getCompletedCountForSet(setKey) {
   if (!vocabularyLoaded) return 0;
-  const words = allVocabularySets[setKey] || [];
+  const words = DanMeokLearningPaths.words(allVocabularySets, state.learningPath, setKey);
   return words.filter(w => {
     const status = wordProgress[w.id]?.status;
     return status === 'mastered' || status === 'permanent';
@@ -310,6 +295,18 @@ function routeFromLocation() {
   renderCurrentView();
 }
 
+let pendingLearningPathChange = null;
+
+async function commitLearningPathChange(pathChange) {
+  const operation = { origin: viewRevision, view: state.currentView, done: businessStorage.commit({ changes: [], pathChange }) };
+  pendingLearningPathChange = operation;
+  try {
+    return await operation.done;
+  } finally {
+    pendingLearningPathChange = null;
+  }
+}
+
 // ========== 视图渲染 ==========
 async function renderCurrentView() {
   const previousViewRevision = viewRevision;
@@ -335,6 +332,17 @@ async function renderCurrentView() {
 
   if (DanMeokValidation.assessmentTypes.includes(state.currentView)) {
     await assessment.route(state.currentView);
+    return;
+  }
+
+  // A conflict can re-render the submitting view with a fresh snapshot before the save resolves.
+  const pathOperation = pendingLearningPathChange;
+  if (pathOperation && (previousViewRevision !== pathOperation.origin || state.currentView !== pathOperation.view) &&
+      ['home', 'learn'].includes(state.currentView)) {
+    const origin = viewRevision;
+    elements.app.innerHTML = '<button onclick="goHome()">返回首页</button><p role="status">正在保存学习路径，请稍候…</p>';
+    await pathOperation.done;
+    if (origin === viewRevision) await renderCurrentView();
     return;
   }
 

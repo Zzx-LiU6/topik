@@ -12,9 +12,24 @@ function updateHomeLearningDay(today = getToday()) {
   document.getElementById('home-today-learned').textContent = `今日已学 ${getTodayLearnedIds(today).size} 词`;
 }
 
+async function selectLearningLevel(level) {
+  if (state.currentView !== 'home' || !DanMeokLearningPaths.hasLevel(level) ||
+      level === state.learningPath.level || getOpenDialog() || businessStorage.busy) return;
+  const origin = viewRevision;
+  const pathChange = { level, expectedRevision: businessStorage.pathRevision };
+  const saved = await commitLearningPathChange(pathChange);
+  if (saved && origin === viewRevision) {
+    renderHomeView();
+    elements.app.querySelector(`[data-learning-level="${level}"]`)?.focus({ preventScroll: true });
+  }
+}
+
 function renderHomeView() {
   const today = getToday();
-  const currentSetCompleted = getCompletedCountForSet(state.currentSetKey);
+  const path = state.learningPath;
+  const { label, first, last } = DanMeokLearningPaths.levels[path.level];
+  const set = DanMeokLearningPaths.current(path);
+  const currentSetCompleted = getCompletedCountForSet(set);
   const bookmarkCount = bookmarkedWords.length;
   const totalSetCount = getTotalSetCount();
 
@@ -44,7 +59,7 @@ function renderHomeView() {
 
   const totalMastered = statusCount.mastered + statusCount.permanent;
 
-  const currentSetTotal = allVocabularySets[state.currentSetKey]?.length || TOTAL_WORDS_PER_SET;
+  const currentSetTotal = DanMeokLearningPaths.words(allVocabularySets, state.learningPath, set).length;
 
   elements.app.innerHTML = `
     <div>
@@ -73,6 +88,17 @@ function renderHomeView() {
         <button onclick="archiveUI.manageLegacy()" class="text-xs px-3 py-1 bg-cream-200 text-coffee-600 rounded-full">管理旧版存储</button>
       </div>
 
+      <div role="group" aria-label="新词学习等级" class="flex flex-wrap justify-center gap-2 mb-4">
+        ${Object.entries(DanMeokLearningPaths.levels).map(([level, info]) => {
+          const selected = level === path.level;
+          return `<button type="button" data-learning-level="${level}" aria-pressed="${selected}"
+            class="rounded-full border px-4 py-2 text-sm ${selected
+              ? 'bg-coffee-500 text-white border-coffee-500 font-medium' : 'bg-cream-200 text-coffee-600 border-cream-300'}">
+            ${selected ? '<span aria-hidden="true">✓ </span>' : ''}${info.label}
+          </button>`;
+        }).join('')}
+      </div>
+
       <!-- 功能模块卡片网格 -->
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-y-5 gap-x-4 mb-10">
         <!-- 今日新词 -->
@@ -81,13 +107,14 @@ function renderHomeView() {
           <span class="flex items-start justify-between mb-3">
             <span class="text-3xl">📖</span>
             <span class="text-xs px-2 py-1 rounded-full bg-cream-200 text-coffee-500">
-              词库第${state.currentSet}套
+              ${label}第 ${set - first + 1} / ${last - first + 1} 套
             </span>
           </span>
           <span class="block text-lg font-medium text-coffee-600 mb-1">今日新词背诵</span>
+          <span class="block text-sm text-coffee-500">本套已学 ${currentSetCompleted} / ${currentSetTotal} 词</span>
           <span id="home-today-learned" class="block text-sm text-coffee-400 mb-3"></span>
           <span class="block bg-cream-200 rounded-full h-2">
-            <span class="block bg-coffee-400 h-2 rounded-full transition-all duration-300" style="width: ${(currentSetCompleted / currentSetTotal) * 100}%"></span>
+            <span class="block bg-coffee-400 h-2 rounded-full transition-all duration-300" style="width: ${currentSetTotal ? (currentSetCompleted / currentSetTotal) * 100 : 0}%"></span>
           </span>
         </button>
 
@@ -230,5 +257,8 @@ function renderHomeView() {
       </div>
     </div>
   `;
+  for (const control of elements.app.querySelectorAll('[data-learning-level]')) {
+    control.addEventListener('click', () => selectLearningLevel(control.dataset.learningLevel));
+  }
   updateHomeLearningDay(today);
 }

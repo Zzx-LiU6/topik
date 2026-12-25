@@ -3,7 +3,7 @@ import argparse
 from urllib.parse import urlsplit
 
 from regression_r1c2 import HOLD, INIT, LEARN, archive, book, fail_store, item, replace, row, unfail, wait_save
-from regression_r1c3 import accept, export, isolated, preview, upload
+from regression_r1c3 import DIALOG, accept, export, isolated, name, preview, upload
 from smoke_production import click_action, expect, ready, sync_playwright
 
 
@@ -330,7 +330,7 @@ def invalid_snapshots(context, url):
     page.evaluate(inject, {"key": "unknown-slot", "value": valid})
     page.evaluate(inject, {"key": "spell", "value": {
         "type": "spell", "status": "active", "sessionId": "bad-spell", "generation": valid["generation"],
-        "index": 1, "mode": "today", "score": 1, "wordIds": ["set1-1", "set1-2"], "results": [],
+        "index": 1, "mode": "today", "scope": {"level": "primary", "set": 1}, "score": 1, "wordIds": ["set1-1", "set1-2"], "results": [],
     }})
     page.reload()
     ready(page)
@@ -478,8 +478,12 @@ def concurrent_and_generation(context, url):
     assert session(holder, "spell")["index"] == 0
     resume(a, "spell", 0, 2)
 
-    # A legacy backup does not restore any quiz sessions.
+    # Old archives are rejected. A valid V1.2 backup without sessions ends the active sessions.
     upload(holder, dict(wordProgress={}, currentSet=1, bookmarkedWords=[]))
+    expect(holder.locator(DIALOG)).to_contain_text("与 V1.2 不兼容")
+    name(holder, "关闭").click()
+    assert active_quizzes(holder)
+    upload(holder, dict(data, profile=dict(data["profile"], sessions=[])))
     preview(holder)
     accept(holder)
     assert active_quizzes(holder) == set()

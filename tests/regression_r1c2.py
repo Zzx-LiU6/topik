@@ -2,7 +2,7 @@
 import argparse
 from urllib.parse import urlsplit
 
-from smoke_production import VOCABULARY, click_action, expect, ready, sync_playwright
+from smoke_production import VOCABULARY, click_action, expect, path_for_set, ready, sync_playwright
 import json
 
 WORDS = json.loads(VOCABULARY)
@@ -79,10 +79,12 @@ def no_legacy_writes(page):
 
 
 def replace(page, **fixture):
+    if "currentSet" in fixture:
+        fixture["learningPath"] = path_for_set(fixture.pop("currentSet"))
     result = page.evaluate("""fixture => withTestRepo(async repo => {
       const current = (await repo.loadActiveProfile()).value;
       return repo.replaceProfile(current.meta, {
-        schemaVersion: 4, currentSet: 1, progress: [], bookmarks: [], wrongWords: [], sessions: [],
+        schemaVersion: 5, learningPath: DanMeokLearningPaths.initial(), progress: [], bookmarks: [], wrongWords: [], sessions: [],
         preferences: {darkMode:false}, ...fixture
       });
     })""", fixture)
@@ -179,25 +181,25 @@ def learn_and_sets(context, url):
     assert updated["reviewHistory"] == ["2025-01-03", "2025-01-08"] and updated["nextReviewDate"] == "2025-01-12"
     assert updated["reviewCount"] == 2 and updated["firstLearnedDate"] == due["firstLearnedDate"]
 
-    target = item("set91-1", permanent=True)
-    seed(p, url, currentSet=90, progress=[item(w["id"], permanent=True) for w in WORDS["90"]] + [target])
+    target = item("set92-1", permanent=True)
+    seed(p, url, currentSet=91, progress=[item(w["id"], permanent=True) for w in WORDS["91"]] + [target])
     click_action(p, "startLearnNew()")
     initial = archive(p)
     fail_store(p, "meta")
     p.locator("#load-new-set-btn").click()
     wait_save(p)
-    assert archive(p) == initial and p.evaluate("state.currentSet") == 90
+    assert archive(p) == initial and p.evaluate("DanMeokLearningPaths.current(state.learningPath)") == 91
     expect(p.locator("#completion-modal")).to_be_visible()
     unfail(p)
     p.locator("#load-new-set-btn").click()
-    word(p, "set91-2")
-    assert p.evaluate("state.currentSet") == 91 and row(p, "progress", "set91-1") == target
-    assert profile(p)["currentSet"] == 91
+    word(p, "set92-2")
+    assert p.evaluate("DanMeokLearningPaths.current(state.learningPath)") == 92 and row(p, "progress", "set92-1") == target
+    assert profile(p)["learningPath"] == path_for_set(92)
     assert profile(p)["progress"] == initial["profile"]["progress"]
 
     seed(p, url, currentSet=272, progress=[item(w["id"], permanent=True) for w in WORDS["272"]])
     click_action(p, "startLearnNew()")
-    expect(p.get_by_text("套装学习序列已完成", exact=True)).to_be_visible()
+    expect(p.get_by_text("已到中级最后一套", exact=True)).to_be_visible()
     expect(p.locator("#load-new-set-btn")).to_be_hidden()
     before = archive(p)
     p.locator("#practice-current-set-btn").click()

@@ -37,6 +37,15 @@ def ready(page):
     assert page.evaluate("Object.values(allVocabularySets).flat().length") == 5426
 
 
+def learning_path(primary=1, intermediate=91, level="primary"):
+    return dict(mode="sequential", mappingVersion=1, level=level,
+                positions=dict(primary=primary, intermediate=intermediate))
+
+
+def path_for_set(number):
+    return learning_path(primary=number) if number <= 90 else learning_path(intermediate=number, level="intermediate")
+
+
 def profile_operation(page, fixture=None):
     """Read or seed the committed production profile through its repository."""
     result = page.evaluate("""async fixture => {
@@ -47,7 +56,7 @@ def profile_operation(page, fixture=None):
         const active = await repository.loadActiveProfile();
         if (!active.ok || fixture === null) return active;
         return repository.replaceProfile(active.value.meta, {
-          schemaVersion: 4, currentSet: 1, progress: [], bookmarks: [], wrongWords: [], sessions: [],
+          schemaVersion: 5, learningPath: DanMeokLearningPaths.initial(), progress: [], bookmarks: [], wrongWords: [], sessions: [],
           preferences: {darkMode:false}, ...fixture
         });
       } finally { opened.value.close(); }

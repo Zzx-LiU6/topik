@@ -43,14 +43,14 @@ const DanMeokAssessmentRules = (() => {
     return acceptedAnswers.includes(normalize(answer));
   }
 
-  function wordPools(sets, mode, progress, setKey, today) {
-    const scope = new Map();
+  function wordPools(sets, mode, progress, setKey, today, path = DanMeokLearningPaths.initial()) {
+    const paths = DanMeokLearningPaths;
+    const scope = mode === 'today' ? new Map(paths.words(sets, path, setKey).map(word => [word.id, word])) : new Map();
+    const level = paths.levels[mode];
     for (const [key, words] of Object.entries(sets)) {
-      const selectedSet = mode === 'all' || (mode === 'primary' && Number(key) <= 90) ||
-        (mode === 'intermediate' && Number(key) > 90) || (mode === 'today' && key === setKey);
+      const selectedSet = mode === 'all' || (level && Number(key) >= level.first && Number(key) <= level.last);
       for (const word of words) {
-        const record = progress[word.id];
-        const due = mode === 'today' && isReviewDue(record, today);
+        const due = mode === 'today' && isReviewDue(progress[word.id], today);
         if (selectedSet || due) scope.set(word.id, word);
       }
     }

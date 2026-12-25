@@ -12,15 +12,15 @@ function showQuizModePicker() {
       <div class="space-y-3">
         <button class="quiz-mode-btn w-full px-4 py-3 bg-white border border-cream-300 rounded-2xl text-left hover:bg-cream-50 transition-colors" data-mode="today">
           <div class="font-medium text-coffee-600">📖 今日学习 <span class="text-xs text-green-500 ml-1">推荐</span></div>
-          <div class="text-xs text-coffee-400 mt-0.5">当前套装 + 待复习词汇</div>
+          <div class="text-xs text-coffee-400 mt-0.5">当前等级的套装 + 全部等级待复习词汇</div>
         </button>
         <button class="quiz-mode-btn w-full px-4 py-3 bg-white border border-cream-300 rounded-2xl text-left hover:bg-cream-50 transition-colors" data-mode="primary">
           <div class="font-medium text-coffee-600">📗 初级专练</div>
-          <div class="text-xs text-coffee-400 mt-0.5">仅初级词汇 (set 1-90)</div>
+          <div class="text-xs text-coffee-400 mt-0.5">仅初级词汇</div>
         </button>
         <button class="quiz-mode-btn w-full px-4 py-3 bg-white border border-cream-300 rounded-2xl text-left hover:bg-cream-50 transition-colors" data-mode="intermediate">
           <div class="font-medium text-coffee-600">📘 中级专练</div>
-          <div class="text-xs text-coffee-400 mt-0.5">仅中级词汇 (set 91-272)</div>
+          <div class="text-xs text-coffee-400 mt-0.5">仅中级词汇</div>
         </button>
         <button class="quiz-mode-btn w-full px-4 py-3 bg-white border border-cream-300 rounded-2xl text-left hover:bg-cream-50 transition-colors" data-mode="all">
           <div class="font-medium text-coffee-600">🌐 全部混合</div>
@@ -155,15 +155,15 @@ function showSpellModePicker() {
       <div class="space-y-3">
         <button class="spell-mode-btn w-full px-4 py-3 bg-white border border-cream-300 rounded-2xl text-left hover:bg-cream-50 transition-colors" data-mode="today">
           <div class="font-medium text-coffee-600">📖 今日学习 <span class="text-xs text-green-500 ml-1">推荐</span></div>
-          <div class="text-xs text-coffee-400 mt-0.5">当前套装 + 待复习词汇</div>
+          <div class="text-xs text-coffee-400 mt-0.5">当前等级的套装 + 全部等级待复习词汇</div>
         </button>
         <button class="spell-mode-btn w-full px-4 py-3 bg-white border border-cream-300 rounded-2xl text-left hover:bg-cream-50 transition-colors" data-mode="primary">
           <div class="font-medium text-coffee-600">📗 初级专练</div>
-          <div class="text-xs text-coffee-400 mt-0.5">仅初级词汇 (set 1-90)</div>
+          <div class="text-xs text-coffee-400 mt-0.5">仅初级词汇</div>
         </button>
         <button class="spell-mode-btn w-full px-4 py-3 bg-white border border-cream-300 rounded-2xl text-left hover:bg-cream-50 transition-colors" data-mode="intermediate">
           <div class="font-medium text-coffee-600">📘 中级专练</div>
-          <div class="text-xs text-coffee-400 mt-0.5">仅中级词汇 (set 91-272)</div>
+          <div class="text-xs text-coffee-400 mt-0.5">仅中级词汇</div>
         </button>
         <button class="spell-mode-btn w-full px-4 py-3 bg-white border border-cream-300 rounded-2xl text-left hover:bg-cream-50 transition-colors" data-mode="all">
           <div class="font-medium text-coffee-600">🌐 全部混合</div>

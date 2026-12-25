@@ -70,7 +70,7 @@ def focus_term(page, index, length):
 
 def learning_data(page):
     profile = archive(page)["profile"]
-    return {key: profile[key] for key in ("currentSet", "progress", "wrongWords", "sessions")}
+    return {key: profile[key] for key in ("learningPath", "progress", "wrongWords", "sessions")}
 
 
 def paging(context, url):

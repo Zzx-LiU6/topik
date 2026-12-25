@@ -15,17 +15,24 @@ const DanMeokRepository = (() => {
   function create(db, vocabulary) {
     const run = (stores, mode, body) => dbLayer.run(db, ['meta', ...stores], mode, body);
 
-    async function readMeta(tx, request, optional = false) {
+    async function readMeta(tx, request, optional = false, legacy = false) {
       const row = await request(tx.objectStore('meta').get(activeKey));
       if (row === undefined) {
         if (optional) return null;
         throw fail('NOT_INITIALIZED');
       }
-      if (!v.integer(row?.schemaVersion)) throw fail('INVALID_DATA', 'meta.schemaVersion');
-      if (row.schemaVersion !== v.schemaVersion) throw fail('UNSUPPORTED_VERSION', 'meta.schemaVersion');
-      if (!v.token(row.generation) || !v.integer(row.revision) || !v.integer(row.currentSetRevision) ||
-          row.currentSetRevision > row.revision || !v.setNumber(row.currentSet, vocabulary)) {
+      if (!v.integer(row?.schemaVersion) || !v.token(row.generation) || !v.integer(row.revision)) {
         throw fail('INVALID_DATA', 'meta');
+      }
+      if (row.schemaVersion === v.legacySchemaVersion) {
+        if (!v.integer(row.currentSetRevision) || row.currentSetRevision > row.revision ||
+            !v.setNumber(row.currentSet, vocabulary)) throw fail('INVALID_DATA', 'legacy meta');
+        if (!legacy) throw fail('LEGACY_PROFILE', { generation: row.generation, revision: row.revision });
+      } else {
+        if (row.schemaVersion !== v.schemaVersion) throw fail('UNSUPPORTED_VERSION', 'meta.schemaVersion');
+        if (legacy) throw fail('CONFLICT', 'archive already replaced');
+        if (!v.integer(row.pathRevision) || row.pathRevision > row.revision) throw fail('INVALID_DATA', 'meta.pathRevision');
+        checked(v.validateLearningPath(row.learningPath, vocabulary));
       }
       return row;
     }
@@ -47,7 +54,7 @@ const DanMeokRepository = (() => {
       }
       if (row.value === null && store !== 'preferences') return { value: null, revision: row.revision };
       const value = checked(store === 'sessions' ?
-        v.validateSession(row.value, vocabulary, meta.generation, true) :
+        v.validateSession(row.value, vocabulary, meta.generation, true, meta.schemaVersion === v.legacySchemaVersion) :
         v.validateRecord(store, row.value, vocabulary, meta.generation));
       if (v.keyFor(store, value) !== key) throw fail('INVALID_DATA', `${store}.key`);
       return { value, revision: row.revision };
@@ -62,40 +69,40 @@ const DanMeokRepository = (() => {
       }
     }
 
-    function newMeta(currentSet) {
+    function newMeta(learningPath) {
       return {
         key: activeKey, schemaVersion: v.schemaVersion, generation: crypto.randomUUID(),
-        revision: 0, currentSet, currentSetRevision: 0
+        revision: 0, learningPath, pathRevision: 0
       };
     }
 
     // Create an active profile only when no formal rows exist.
-    function initializeProfile(currentSet, preferences = { darkMode: false }) {
+    function initializeProfile(preferences = { darkMode: false }) {
       return run(v.stores, 'readwrite', async (tx, request) => {
         if (await readMeta(tx, request, true)) throw fail('CONFLICT', 'profile already exists');
-        if (!v.setNumber(currentSet, vocabulary)) throw fail('INVALID_DATA', 'currentSet');
         const settings = checked(v.validateRecord('preferences', preferences, vocabulary));
         // Missing metadata with existing rows is ambiguous. Preserve the rows.
         for (const store of v.stores) {
           if (await request(tx.objectStore(store).count())) throw fail('INVALID_DATA', 'profile metadata missing');
         }
-        const meta = newMeta(currentSet);
+        const meta = newMeta(checked(v.validateLearningPath(DanMeokLearningPaths.initial(), vocabulary)));
         await request(tx.objectStore('preferences').add({ key: 'settings', revision: 0, value: settings }));
         await request(tx.objectStore('meta').add(meta));
         return meta;
       });
     }
 
-    function loadActiveProfile() {
+    function loadActiveProfile(legacy = false) {
       return run(v.stores, 'readonly', async (tx, request) => {
-        const meta = await readMeta(tx, request, true);
+        const meta = await readMeta(tx, request, true, legacy);
         if (!meta) {
           for (const store of v.stores) {
             if (await request(tx.objectStore(store).count())) throw fail('INVALID_DATA', 'profile metadata missing');
           }
           throw fail('NOT_INITIALIZED');
         }
-        const profile = { schemaVersion: meta.schemaVersion, currentSet: meta.currentSet };
+        const profile = { schemaVersion: meta.schemaVersion,
+          ...(legacy ? { currentSet: meta.currentSet } : { learningPath: meta.learningPath }) };
         const revisions = {};
         const invalidSessions = [];
         for (const store of v.stores) {
@@ -152,16 +159,19 @@ const DanMeokRepository = (() => {
     }
 
     function prepareChanges(command) {
-      const { generation, changes, currentSet, checks = [], expectedCurrentSetRevision } = command;
-      if (!v.token(generation) || !Array.isArray(changes) || (!changes.length && currentSet === undefined)) {
+      const { generation, changes, pathChange, checks = [], expectedPathRevision } = command;
+      if (!v.token(generation) || !Array.isArray(changes) || (!changes.length && pathChange === undefined)) {
         throw fail('INVALID_DATA', 'command');
       }
       if (!Array.isArray(checks) ||
-          (expectedCurrentSetRevision !== undefined && !v.integer(expectedCurrentSetRevision))) {
+          (expectedPathRevision !== undefined && !v.integer(expectedPathRevision))) {
         throw fail('INVALID_DATA', 'preconditions');
       }
-      if (currentSet !== undefined && (!v.object(currentSet) || !v.setNumber(currentSet.value, vocabulary) ||
-          !v.integer(currentSet.expectedRevision))) throw fail('INVALID_DATA', 'currentSet');
+      if (pathChange !== undefined && (!v.object(pathChange) || !v.integer(pathChange.expectedRevision) ||
+          !(pathChange.next === true && pathChange.level === undefined ||
+            pathChange.next === undefined && DanMeokLearningPaths.hasLevel(pathChange.level)))) {
+        throw fail('INVALID_DATA', 'pathChange');
+      }
       const targets = new Set();
       function prepareTarget(change) {
         if (!v.object(change)) throw fail('INVALID_DATA', 'change');
@@ -205,21 +215,21 @@ const DanMeokRepository = (() => {
         if (invalidAt !== undefined && (!value || value.index !== 0)) throw fail('INVALID_DATA', 'session restart');
         return { ...target, invalidAt, nextValue: () => value };
       });
-      return { generation, records, conditions, currentSet: currentSet && { ...currentSet }, expectedCurrentSetRevision };
+      return { generation, records, conditions, pathChange: pathChange && { ...pathChange }, expectedPathRevision };
     }
 
     async function commitChanges(command) {
       try {
         if (!v.object(command)) throw fail('INVALID_DATA', 'command');
-        const { generation, records, conditions, currentSet, expectedCurrentSetRevision } = prepareChanges(command);
+        const { generation, records, conditions, pathChange, expectedPathRevision } = prepareChanges(command);
         const stores = [...new Set([...records, ...conditions].map(record => record.store))];
         if (records.some(record => record.settle) && !stores.includes('wrongWords')) stores.push('wrongWords');
         const result = await run(stores, 'readwrite', async (tx, request) => {
           const meta = await readMeta(tx, request);
           if (meta.generation !== generation) throw fail('CONFLICT', 'generation');
-          const setRevision = currentSet?.expectedRevision ?? expectedCurrentSetRevision;
-          if (setRevision !== undefined && meta.currentSetRevision !== setRevision) {
-            throw fail('CONFLICT', 'currentSet');
+          if ([pathChange?.expectedRevision, expectedPathRevision].some(
+            expected => expected !== undefined && expected !== meta.pathRevision)) {
+            throw fail('CONFLICT', 'learningPath');
           }
           const revision = meta.revision + 1;
           if (!v.integer(revision)) throw fail('UNSUPPORTED_VERSION', 'revision limit');
@@ -276,9 +286,16 @@ const DanMeokRepository = (() => {
             written.push({ store, key, revision, value });
           }
           const next = { ...meta, revision };
-          if (currentSet) {
-            next.currentSet = currentSet.value;
-            next.currentSetRevision = revision;
+          if (pathChange) {
+            const path = meta.learningPath;
+            let changedPath = { ...path, level: pathChange.level ?? path.level };
+            if (pathChange.next) {
+              const set = DanMeokLearningPaths.next(path);
+              if (set === null) throw fail('INVALID_DATA', 'learningPath boundary');
+              changedPath = { ...path, positions: { ...path.positions, [path.level]: set } };
+            }
+            next.learningPath = checked(v.validateLearningPath(changedPath, vocabulary));
+            next.pathRevision = revision;
           }
           await request(tx.objectStore('meta').put(next));
           return { meta: next, written, observed };
@@ -293,7 +310,7 @@ const DanMeokRepository = (() => {
 
     // Full replacement after an explicitly confirmed import or reset.
     // Passing the observed revision prevents applying a preview to changed data.
-    async function replaceProfile(expected, snapshot) {
+    async function replaceProfile(expected, snapshot, legacy = false) {
       try {
         if (!v.object(expected) || !v.token(expected.generation) || !v.integer(expected.revision)) {
           throw fail('INVALID_DATA', 'expected profile version');
@@ -304,11 +321,11 @@ const DanMeokRepository = (() => {
           throw fail('INVALID_DATA', 'mixed session generations');
         }
         return run(v.stores, 'readwrite', async (tx, request) => {
-          const previous = await readMeta(tx, request);
+          const previous = await readMeta(tx, request, false, legacy);
           if (previous.generation !== generation || previous.revision !== revision) {
             throw fail('CONFLICT', 'profile changed');
           }
-          const meta = newMeta(candidate.currentSet);
+          const meta = newMeta(candidate.learningPath);
           for (const store of v.stores) {
             const table = tx.objectStore(store);
             await request(table.clear());

@@ -16,8 +16,7 @@ const businessStorage = (() => {
     wrongIds = new Set(profile.wrongWords.map(record => record.wordId));
     state.wrongWords = [...wrongIds].map(id => words.get(id).korean);
     sessions = new Map(profile.sessions.map(session => [session.type, session]));
-    state.currentSet = meta.currentSet;
-    syncCurrentSetKey();
+    state.learningPath = meta.learningPath;
     applyTheme(profile.preferences.darkMode);
   }
 
@@ -46,7 +45,7 @@ const businessStorage = (() => {
           return { ok: false, code: 'CUTOVER_REQUIRED', legacy };
         }
       }
-      const initialized = await repository.initializeProfile(Number(sortedSetKeys[0]));
+      const initialized = await repository.initializeProfile();
       if (!initialized.ok && initialized.code !== 'CONFLICT') return initialized;
       loaded = await repository.loadActiveProfile();
     }
@@ -55,7 +54,7 @@ const businessStorage = (() => {
   }
 
   function protectAfterStorageFailure(result, fullRead = false) {
-    const fatal = ['STORAGE_UNAVAILABLE', 'NOT_INITIALIZED', 'UNSUPPORTED_VERSION', 'UPGRADE_BLOCKED'];
+    const fatal = ['STORAGE_UNAVAILABLE', 'NOT_INITIALIZED', 'LEGACY_PROFILE', 'UNSUPPORTED_VERSION', 'UPGRADE_BLOCKED'];
     if (fullRead) fatal.push('INVALID_DATA', 'UNKNOWN_WORD');
     if (!result.ok && !storageRestriction && fatal.includes(result.code)) archiveUI.restrictStorage(result);
     return result;
@@ -106,10 +105,15 @@ const businessStorage = (() => {
     });
   }
 
-  async function replaceProfile(expected, candidate) {
-    if (!repository || busy || storageRestriction) return { ok: false, code: 'BUSY' };
+  function emptyProfile(preferences = { darkMode: false }) {
+    return { schemaVersion: DanMeokValidation.schemaVersion, learningPath: DanMeokLearningPaths.initial(),
+      progress: [], bookmarks: [], wrongWords: [], sessions: [], preferences };
+  }
+
+  async function replaceProfile(expected, candidate, legacy = false) {
+    if (!repository || busy || (legacy ? storageRestriction?.result.code !== 'LEGACY_PROFILE' : storageRestriction)) return { ok: false, code: 'BUSY' };
     return whileWriting(async () => {
-      const result = await repository.replaceProfile(expected, candidate);
+      const result = await repository.replaceProfile(expected, candidate, legacy);
       if (!result.ok) return handleWriteFailure(result);
       const latest = await repository.loadActiveProfile();
       if (latest.ok) applySnapshot(latest.value);
@@ -124,14 +128,13 @@ const businessStorage = (() => {
     };
   }
 
-  function applyCommit(result, currentSet) {
+  function applyCommit(result, pathChange) {
     // The returned meta revision can include other tabs' commits. Keep each
     // observed target version until its data is actually read or written here.
     meta.revision = result.value.revision;
-    if (currentSet) {
-      meta.currentSetRevision = result.value.currentSetRevision;
-      state.currentSet = result.value.currentSet;
-      syncCurrentSetKey();
+    if (pathChange) {
+      meta.pathRevision = result.value.pathRevision;
+      state.learningPath = meta.learningPath = result.value.learningPath;
     }
     let progressChanged = false;
     for (const { store, key, revision, value } of [...result.observed, ...result.written]) {
@@ -169,7 +172,7 @@ const businessStorage = (() => {
     return whileWriting(async () => {
       const result = await repository.commitChanges({ ...command, generation: meta.generation });
       if (result.ok) {
-        applyCommit(result, command.currentSet);
+        applyCommit(result, command.pathChange);
         return true;
       }
       if (['CONFLICT', 'STALE_SESSION'].includes(result.code)) {
@@ -205,10 +208,12 @@ const businessStorage = (() => {
   }
 
   return Object.freeze({
-    open, readProfile, readAssessment, replaceProfile, target, commit, commitAssessment,
+    open, readProfile, readAssessment, replaceProfile, emptyProfile, target, commit, commitAssessment,
+    readLegacyProfile: () => repository.loadActiveProfile(true),
+    replaceLegacyProfile: expected => replaceProfile(expected, emptyProfile(), true),
     get busy() { return busy; },
     get generation() { return meta?.generation; },
-    get currentSetRevision() { return meta?.currentSetRevision; },
+    get pathRevision() { return meta?.pathRevision; },
     get wrongReview() { return sessions?.get('wrongReview'); },
     get hasWrongReview() { return !!sessions?.has('wrongReview'); },
     hasWrong: id => wrongIds?.has(id),

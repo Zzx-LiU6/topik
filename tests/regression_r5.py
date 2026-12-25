@@ -220,7 +220,7 @@ def voice_views(context, url):
         assert page.evaluate('audioTest.requests.length') == 0
         assert archive(page) == current_archive
     after = archive(page)['profile']
-    for key in ('progress', 'bookmarks', 'wrongWords', 'preferences', 'currentSet'):
+    for key in ('progress', 'bookmarks', 'wrongWords', 'preferences', 'learningPath'):
         assert after[key] == before['profile'][key]
     page.close()
 

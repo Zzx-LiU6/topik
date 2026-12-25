@@ -1,6 +1,8 @@
 // Validation for the IndexedDB format. Callers must render user strings as text.
 const DanMeokValidation = (() => {
-  const schemaVersion = 4;
+  const schemaVersion = 5;
+  const legacySchemaVersion = 4;
+  const paths = DanMeokLearningPaths;
   const assessmentRules = DanMeokAssessmentRules;
   const stores = Object.freeze(['progress', 'bookmarks', 'wrongWords', 'sessions', 'preferences']);
   const assessmentTypes = Object.freeze(['quiz', 'spell', 'listen']);
@@ -42,6 +44,18 @@ const DanMeokValidation = (() => {
     return integer(value) && value > 0 && vocabulary.sets.has(value);
   }
 
+  function validateLearningPath(path, vocabulary) {
+    if (!object(path) || path.mode !== paths.mode || path.mappingVersion !== paths.mappingVersion ||
+        !paths.hasLevel(path.level) || !object(path.positions)) return bad('learningPath');
+    const positions = {};
+    for (const level of Object.keys(paths.levels)) {
+      const set = path.positions[level];
+      if (!paths.contains(level, set, vocabulary.sets)) return bad(`learningPath.positions.${level}`);
+      positions[level] = set;
+    }
+    return good({ mode: path.mode, mappingVersion: path.mappingVersion, level: path.level, positions });
+  }
+
   function progress(record) {
     // Unlearned words have no progress row. "review" and "learning" are UI states.
     if (!['mastered', 'permanent'].includes(record.status)) return bad('status');
@@ -69,7 +83,7 @@ const DanMeokValidation = (() => {
     return good(value);
   }
 
-  function validateSession(record, vocabulary, generation, allowCompleted = false) {
+  function validateSession(record, vocabulary, generation, allowCompleted = false, legacyProfile = false) {
     if (!object(record)) return bad('session');
     if (!sessionTypes.includes(record.type)) return bad('type');
     if (!token(record.sessionId)) return bad('sessionId');
@@ -95,6 +109,11 @@ const DanMeokValidation = (() => {
       value.status = record.status;
     }
     if (!modes.includes(record.mode)) return bad('mode');
+    if (record.mode === 'today' && !legacyProfile) {
+      const scope = record.scope;
+      if (!object(scope) || !paths.contains(scope.level, scope.set, vocabulary.sets)) return bad('scope');
+      value.scope = { level: scope.level, set: scope.set };
+    }
     if (!integer(record.score) || record.score > record.index) return bad('score');
     const legacy = !own(record, 'rulesVersion');
     if (!legacy && record.rulesVersion !== assessmentRules.version) return bad('rulesVersion', 'incompatible');
@@ -205,8 +224,9 @@ const DanMeokValidation = (() => {
     if (!object(data)) return bad('profile');
     if (!integer(data.schemaVersion)) return bad('schemaVersion');
     if (data.schemaVersion !== schemaVersion) return bad('schemaVersion', 'unsupported');
-    if (!setNumber(data.currentSet, vocabulary)) return bad('currentSet');
-    const value = { schemaVersion, currentSet: data.currentSet };
+    const path = validateLearningPath(data.learningPath, vocabulary);
+    if (!usable(path)) return path;
+    const value = { schemaVersion, learningPath: path.value };
     let normalized = false;
     for (const store of stores) {
       const records = store === 'preferences' ? [data.preferences] : data[store];
@@ -228,7 +248,7 @@ const DanMeokValidation = (() => {
   }
 
   return Object.freeze({
-    schemaVersion, stores, sessionTypes, assessmentTypes, isDate, vocabularyIndex, object, integer, token,
-    usable, setNumber, wordId, keyFor, validateRecord, validateSession, validateProfile, resumableWrongReview
+    schemaVersion, legacySchemaVersion, stores, sessionTypes, assessmentTypes, isDate, vocabularyIndex, object, integer, token,
+    usable, setNumber, wordId, keyFor, validateLearningPath, validateRecord, validateSession, validateProfile, resumableWrongReview
   });
 })();

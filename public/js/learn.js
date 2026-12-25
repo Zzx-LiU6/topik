@@ -69,7 +69,7 @@ function getCurrentLearnWord(source) {
         (source && !card.root.contains(source)) ||
         card.mode !== getLearnMode() || card.mode !== state.mode ||
         card.queue !== state.currentQueue || card.element.dataset.wordId !== word.id ||
-        ((card.mode === 'new' || card.mode === 'practice') && card.setKey !== state.currentSetKey)) {
+        ((card.mode === 'new' || card.mode === 'practice') && card.set !== DanMeokLearningPaths.current(state.learningPath))) {
         return null;
     }
     return word;
@@ -79,8 +79,9 @@ function renderLearnView(mount = elements.app) {
     voicePlayback.stop();
     const mode = getLearnMode();
     if (!mode) return;
+    const set = DanMeokLearningPaths.current(state.learningPath);
     if (state.mode !== mode) {
-        if (mode === 'new') setLearnQueue(mode, getNewWordsForSet(state.currentSetKey));
+        if (mode === 'new') setLearnQueue(mode, getNewWordsForSet(set));
         else if (mode === 'review') {
             const words = getWordsToReviewToday();
             if (!words.length) {
@@ -106,8 +107,8 @@ function renderLearnView(mount = elements.app) {
     let progressText = `进度 ${completed}/${total}`;
     let pageTitle = '🔁 复习模式';
     if (mode === 'new') {
-        total = allVocabularySets[state.currentSetKey]?.length || TOTAL_WORDS_PER_SET;
-        completed = getCompletedCountForSet(state.currentSetKey);
+        total = DanMeokLearningPaths.words(allVocabularySets, state.learningPath, set).length;
+        completed = getCompletedCountForSet(set);
         progressText = `学习进度 ${completed} 个 / 共 ${total} 个`;
         pageTitle = '📖 新词背诵';
     } else if (mode === 'wrong') {
@@ -254,7 +255,7 @@ function renderLearnView(mount = elements.app) {
         mode,
         queue,
         element: mount.querySelector('#flashcard'),
-        setKey: state.currentSetKey,
+        set,
     };
 }
 
@@ -371,8 +372,8 @@ async function submitLearningAction(action, effect, word, mode, queueChange) {
             value: wrongReviewSnapshot(queueChange.queue, queueChange.index, session)
         });
     }
-    const expectedCurrentSetRevision = mode === 'new' ? businessStorage.currentSetRevision : undefined;
-    const saved = await businessStorage.commit({ changes, checks, expectedCurrentSetRevision });
+    const expectedPathRevision = mode === 'new' ? businessStorage.pathRevision : undefined;
+    const saved = await businessStorage.commit({ changes, checks, expectedPathRevision });
     if (saved && viewRevision === origin && displayedLearnCard === card && getLearnMode() === mode) {
         finishLearnAction(effect, mode, queueChange);
     }

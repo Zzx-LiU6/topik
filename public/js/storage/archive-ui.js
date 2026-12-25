@@ -78,17 +78,17 @@ const archiveUI = (() => {
     return '浏览器无法完成存储操作。请检查存储设置后重试。';
   }
 
-  async function downloadCurrent(ui) {
+  async function downloadCurrent(ui, legacy = false) {
     return whilePending(ui, async () => {
       ui.status.textContent = '';
-      const latest = await businessStorage.readProfile();
+      const latest = await (legacy ? businessStorage.readLegacyProfile() : businessStorage.readProfile());
       if (!latest.ok) {
         ui.status.textContent = '无法导出档案。' + messageFor(latest);
         return;
       }
       try {
         const data = DanMeokBackup.build(latest.value.profile, await vocabularyInfo());
-        DanMeokBackup.download(data, `danmeok-backup-${getToday()}.json`, DanMeokBackup.maxBytes);
+        DanMeokBackup.download(data, `danmeok-${legacy ? 'legacy-archive' : 'backup'}-${getToday()}.json`, DanMeokBackup.maxBytes);
         ui.status.textContent = '已请求下载完整备份。请在浏览器下载列表中确认文件已保存。';
         const sessionNames = { quiz: '选择题', spell: '拼写', listen: '听力', wrongReview: '错题专项' };
         if (latest.value.invalidSessions.length) {
@@ -110,10 +110,14 @@ const archiveUI = (() => {
   }
 
   function summary(profile) {
+    const { learningPath: path } = profile;
+    const { levels } = DanMeokLearningPaths;
     return [
       profile.progress.length,
       profile.progress.filter(record => record.status === 'permanent').length,
-      profile.bookmarks.length, profile.wrongWords.length, profile.currentSet, profile.sessions.length
+      profile.bookmarks.length, profile.wrongWords.length, `原始顺序 · ${levels[path.level].label}`,
+      path.positions.primary - levels.primary.first + 1,
+      path.positions.intermediate - levels.intermediate.first + 1, profile.sessions.length
     ];
   }
 
@@ -131,7 +135,7 @@ const archiveUI = (() => {
     const current = summary(before);
     const incoming = summary(after);
     const rows = table.createTBody();
-    ['已学习词汇', '彻底掌握词汇', '收藏', '错题', '当前套装', '未完成会话'].forEach((label, index) => {
+    ['已学习词汇', '彻底掌握词汇', '收藏', '错题', '学习路径', '初级套装', '中级套装', '未完成会话'].forEach((label, index) => {
       const row = rows.insertRow();
       const name = document.createElement('th');
       name.scope = 'row';
@@ -158,24 +162,18 @@ const archiveUI = (() => {
   }
 
   function previewImport(ui, text, catalog, snapshot, updated = false) {
-    const candidate = DanMeokBackup.decode(text, catalog, allVocabularySets, snapshot.profile.preferences);
+    const candidate = DanMeokBackup.decode(text, catalog, allVocabularySets);
     ui.body.replaceChildren();
     ui.actions.replaceChildren();
-    const label = { complete: '新版完整备份', 'legacy-three': '旧版三字段备份', 'legacy-four': '旧版四字段备份' };
-    paragraph(ui.body, label[candidate.kind]);
+    paragraph(ui.body, 'V1.2 完整备份');
     differences(ui, snapshot.profile, candidate.profile);
     paragraph(ui.body, '导入将覆盖当前档案。系统不会自动建立恢复点，你可以取消或先导出当前档案。备份包含未加密的个人学习数据。');
-    if (candidate.kind === 'complete') {
-      paragraph(ui.body, '主题及有效会话将按备份恢复。原档案的会话将结束。');
-      if (candidate.incompatibleAssessments.length) {
-        const names = { quiz: '选择题', spell: '拼写', listen: '听力' };
-        const skipped = candidate.incompatibleAssessments.map(type => names[type]).join('、');
-        paragraph(ui.body, `备份的${skipped}会话与当前出题或判分规则不兼容。确认导入后，这些测验需重新开始，其他有效数据仍会恢复。`);
-      }
-    } else {
-      paragraph(ui.body, '旧备份不含会话和主题。当前会话将清理，主题保留。');
+    paragraph(ui.body, '当前等级、两级套装位置、主题及有效会话将按备份恢复。原档案的会话将结束。');
+    if (candidate.incompatibleAssessments.length) {
+      const names = { quiz: '选择题', spell: '拼写', listen: '听力' };
+      const skipped = candidate.incompatibleAssessments.map(type => names[type]).join('、');
+      paragraph(ui.body, `备份的${skipped}会话与当前出题或判分规则不兼容。确认导入后，这些测验需重新开始，其他有效数据仍会恢复。`);
     }
-    if (candidate.kind === 'legacy-three') paragraph(ui.body, '此旧备份缺少错题字段，确认导入后会清空当前错题。');
     ui.status.textContent = updated ? '当前档案已变化。请核对更新后的差异，再确认覆盖。' : '';
     button(ui.actions, '取消', ui.close).focus();
     button(ui.actions, '先导出当前档案', () => downloadCurrent(ui));
@@ -230,16 +228,14 @@ const archiveUI = (() => {
       ui.status.textContent = messageFor(snapshot);
       return;
     }
-    paragraph(ui.body, '将清空当前档案的学习记录、复习计划、彻底掌握记录、收藏、错题及所有会话，并回到第 1 套。主题偏好和旧版存储原文将保留。');
+    paragraph(ui.body, '将清空当前档案的学习记录、复习计划、彻底掌握记录、收藏、错题及所有会话，并将两个等级的学习位置恢复到第 1 套，默认选中初级。主题偏好和旧版存储原文将保留。');
     button(ui.actions, '继续重置', () => {
       ui.body.replaceChildren();
       ui.actions.replaceChildren();
       paragraph(ui.body, '再次确认后，当前档案的学习数据将永久清空。此操作不可撤销，系统不会建立恢复点。');
       button(ui.actions, '取消', ui.close).focus();
       const confirm = button(ui.actions, '永久重置', () => whilePending(ui, async () => {
-        const empty = { schemaVersion: DanMeokValidation.schemaVersion,
-          currentSet: Number(sortedSetKeys[0]), progress: [], bookmarks: [], wrongWords: [],
-          sessions: [], preferences: snapshot.value.profile.preferences };
+        const empty = businessStorage.emptyProfile(snapshot.value.profile.preferences);
         const result = await businessStorage.replaceProfile(snapshot.value.meta, empty);
         if (result.ok) finishReplacement(ui, result, '已永久重置学习档案，主题偏好已保留。');
         else if (result.code === 'CONFLICT') {
@@ -306,8 +302,9 @@ const archiveUI = (() => {
 
   function renderRestriction() {
     const { result, message, cancelled } = storageRestriction;
-    const cutover = result.code === 'CUTOVER_REQUIRED';
-    const legacy = result.legacy ?? DanMeokLegacyStorage.read();
+    const legacyProfile = result.code === 'LEGACY_PROFILE';
+    const cutover = legacyProfile || result.code === 'CUTOVER_REQUIRED';
+    const legacy = legacyProfile ? {} : result.legacy ?? DanMeokLegacyStorage.read();
     const issues = Object.entries(legacy).filter(([, item]) => ['invalid', 'invalidJson', 'unavailable'].includes(item.status));
     elements.app.innerHTML = `
       <section class="rounded-3xl bg-cream-100 p-5 space-y-3">
@@ -324,14 +321,22 @@ const archiveUI = (() => {
     panel.querySelector('[data-heading]').textContent = cutover ? '启用新版档案' : '存储受限';
     panel.querySelector('[data-message]').textContent = message ?? (cutover ?
       (cancelled ? '已取消启用。你可以继续浏览词库，或稍后回来确认。' :
-        '检测到旧数据或无法确认的旧存储。请先保留需要的旧档，再确认是否用空档案启用新版。') :
+        '检测到与 V1.2 学习路径不兼容的旧档案。你可以先导出留存，旧档无法直接导入 V1.2。') :
       '无法读取浏览器的学习档案。' +
       messageFor(result) + ' 当前仅可浏览词库，学习操作不会保存。');
     panel.querySelector('[data-issues]').textContent = issues.length ?
       '存在损坏或不可读的旧键。可读原文仍可单独下载。' : '';
     const actions = panel.querySelector('[data-actions]');
     const status = panel.querySelector('[data-status]');
-    offerLegacyDownload(legacy, actions, status);
+    if (legacyProfile) {
+      button(actions, '导出旧档留存', () => {
+        if (getOpenDialog()) return;
+        const ui = dialog('导出旧档留存');
+        paragraph(ui.body, '档案包含未加密的个人学习数据，仅供留存，无法直接导入 V1.2。');
+        button(ui.actions, '关闭', ui.close).focus();
+        button(ui.actions, '下载旧档', () => downloadCurrent(ui, true), true);
+      });
+    } else offerLegacyDownload(legacy, actions, status);
     if (cutover) {
       button(actions, '以空档案启用新版', () => confirmCutover(), true);
       if (!cancelled) button(actions, '暂不启用', () => {
@@ -361,21 +366,30 @@ const archiveUI = (() => {
   }
 
   function confirmCutover() {
-    if (getOpenDialog() || enabling || storageRestriction?.result.code !== 'CUTOVER_REQUIRED') return;
+    const observed = storageRestriction?.result;
+    if (getOpenDialog() || enabling || !['CUTOVER_REQUIRED', 'LEGACY_PROFILE'].includes(observed?.code)) return;
+    const legacyProfile = observed.code === 'LEGACY_PROFILE';
     const ui = dialog('确认从空档案开始');
-    paragraph(ui.body, '新版档案将从第 1 套开始。旧数据会留在原存储中，可在启用后通过首页的「管理旧版存储」另行清理。');
+    paragraph(ui.body, legacyProfile ?
+      '确认后，旧学习档案将被永久替换为 V1.2 空档案。两个等级均从第 1 套开始。你可以取消并先导出旧档留存。' :
+      '两个等级均从第 1 套开始。旧数据会留在原存储中，可在启用后通过首页的「管理旧版存储」另行清理。');
     button(ui.actions, '取消', ui.close).focus();
     button(ui.actions, '确认启用空档案', () => whilePending(ui, async () => {
       enabling = true;
       try {
-        const result = await businessStorage.open(true);
+        const result = await (legacyProfile ? businessStorage.replaceLegacyProfile(observed.detail) : businessStorage.open(true));
         if (!result.ok) {
-          ui.status.textContent = '未能启用新版。' + messageFor(result);
+          ui.status.textContent = result.code === 'CONFLICT' ?
+            '旧档案已在其他标签页变化。请关闭此弹窗并刷新页面后重新确认。' :
+            '未能启用新版。' + messageFor(result);
           return;
         }
-        ui.close();
         storageRestriction = null;
-        goHome();
+        if (legacyProfile) finishReplacement(ui, result, '已启用 V1.2 空档案。');
+        else {
+          ui.close();
+          goHome();
+        }
       } finally {
         enabling = false;
       }
