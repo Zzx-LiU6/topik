@@ -26,10 +26,124 @@ const DanMeokLearningPaths = (() => {
     return set < levels[path.level].last ? set + 1 : null;
   }
 
-  function words(sets, path, set = current(path)) {
-    if (path.mode !== mode || path.mappingVersion !== mappingVersion) return [];
-    return sets[set] ?? [];
+  // Key the loaded result by the source catalog. Sequential callers never depend on it.
+  const shuffledMaps = new WeakMap();
+  const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+  function pathError(code, message) {
+    return Object.assign(new Error(message), { code });
   }
 
-  return Object.freeze({ levels, mode, mappingVersion, initial, hasLevel, contains, current, next, words });
+  function invalidMembers(detail) {
+    return pathError('MAP_INVALID_MEMBERS', `固定乱序套装不合法（${detail}）。`);
+  }
+
+  function resolveShuffledSets(sets, mapping) {
+    if (!isObject(mapping) || Object.keys(mapping).length !== 2 || Object.keys(sets).length !== 272) {
+      throw invalidMembers('等级或词库套装数');
+    }
+    const resolved = new Map();
+    const sourceIds = new Set();
+    for (const [level, { first, last }] of Object.entries(levels)) {
+      const groups = mapping[level];
+      if (!isObject(groups) || Object.keys(groups).length !== last - first + 1) {
+        throw invalidMembers(level);
+      }
+      const remaining = new Map();
+      for (let set = first; set <= last; set++) {
+        const original = sets[set];
+        const capacity = set === last ? (level === 'primary' ? 11 : 15) : 20;
+        if (!Array.isArray(original) || original.length !== capacity) {
+          throw invalidMembers(`原始套装 ${set}`);
+        }
+        for (const word of original) {
+          if (typeof word.id !== 'string' || !word.id || sourceIds.has(word.id)) {
+            throw invalidMembers(`原始词汇 ID ${word.id}`);
+          }
+          sourceIds.add(word.id);
+          remaining.set(word.id, word);
+        }
+      }
+      for (let set = first; set <= last; set++) {
+        const ids = groups[set];
+        if (!Array.isArray(ids) || ids.length !== sets[set].length) {
+          throw invalidMembers(`乱序套装 ${set} 容量或套号`);
+        }
+        const words = ids.map(id => {
+          const word = remaining.get(id);
+          if (!word) throw invalidMembers(`套装 ${set} 包含重复、未知或跨等级 ID`);
+          remaining.delete(id);
+          return word;
+        });
+        resolved.set(set, Object.freeze(words));
+      }
+      if (remaining.size) throw invalidMembers(`${level} 缺少词汇`);
+    }
+    return resolved;
+  }
+
+  async function fetchShuffledSets(sets, sourceBytes) {
+    let response, raw;
+    try {
+      response = await fetch('./data/learning-maps/shuffled-v1.json');
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      raw = await response.text();
+    } catch (error) {
+      throw pathError('MAP_LOAD_FAILED', `无法加载固定乱序映射（${error.message}）。`);
+    }
+
+    let document;
+    try {
+      document = JSON.parse(raw);
+    } catch {
+      throw pathError('MAP_INVALID_JSON', '固定乱序映射不是有效的 JSON。');
+    }
+    if (!isObject(document) || document.mode !== 'shuffled' || document.mappingVersion !== 1) {
+      throw pathError('MAP_UNSUPPORTED_VERSION', '固定乱序映射模式或版本不受支持。');
+    }
+    let digest;
+    try {
+      digest = await crypto.subtle.digest('SHA-256', sourceBytes);
+    } catch {
+      throw pathError('MAP_SOURCE_UNVERIFIED', '无法验证固定乱序映射的词库来源。');
+    }
+    const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+    if (hash !== document.sourceSha256) {
+      throw pathError('MAP_SOURCE_MISMATCH', '固定乱序映射与当前原始词库不一致。');
+    }
+    return resolveShuffledSets(sets, document.levels);
+  }
+
+  function loadShuffledMap(sets, sourceBytes) {
+    let entry = shuffledMaps.get(sets);
+    if (!entry) {
+      entry = {};
+      entry.ready = fetchShuffledSets(sets, sourceBytes).then(resolved => {
+        entry.sets = resolved;
+        return { ok: true };
+      }, error => {
+        entry.error = error;
+        return { ok: false, code: error.code, message: error.message };
+      });
+      shuffledMaps.set(sets, entry);
+    }
+    return entry.ready;
+  }
+
+  function words(sets, path, set) {
+    if (!path) throw pathError('MISSING_PATH', '套装取词需要明确的学习路径。');
+    const number = set ?? current(path);
+    if (path.mode === mode && path.mappingVersion === mappingVersion) return sets[number] ?? [];
+    if (path.mode !== 'shuffled' || path.mappingVersion !== 1) {
+      throw pathError('MAP_UNSUPPORTED_VERSION', '学习路径模式或映射版本不受支持。');
+    }
+    const entry = shuffledMaps.get(sets);
+    if (entry?.error) throw entry.error;
+    if (!entry?.sets) throw pathError('MAP_NOT_READY', '固定乱序映射尚未加载。');
+    const group = entry.sets.get(Number(number));
+    if (!group) throw invalidMembers(`套装 ${number} 不存在`);
+    return group;
+  }
+
+  return Object.freeze({ levels, mode, mappingVersion, initial, hasLevel, contains, current, next, words, loadShuffledMap });
 })();

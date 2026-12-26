@@ -66,13 +66,13 @@ def generation_matrix(context, url):
           examine(rules.wordPools(sets,mode,{},'1','2025-01-08'),expected.map(w=>w.id),type,mode);
         }
         for (const [setId,group] of Object.entries(sets)) {
-          examine(rules.wordPools(sets,'today',{},setId,'2025-01-08'),group.map(w=>w.id),type,'today');
+          examine(rules.wordPools(sets,'today',{},setId,'2025-01-08', DanMeokLearningPaths.initial()),group.map(w=>w.id),type,'today');
         }
       }
       const due = {status:'mastered',nextReviewDate:'2025-01-08'};
       const progress={'set1-1':{status:'permanent'},'set91-1':due,
         'set91-2':{...due,nextReviewDate:'2025-01-09'}};
-      const current = rules.wordPools(sets,'today',progress,'1','2025-01-08');
+      const current = rules.wordPools(sets,'today',progress,'1','2025-01-08', DanMeokLearningPaths.initial());
       require(current.targets.length===20 && current.targets.some(w=>w.id==='set91-1') &&
         !current.targets.some(w=>['set1-1','set91-2'].includes(w.id)) &&
         current.inScope.some(w=>w.id==='set1-1'),'today due, future and mastered rules');

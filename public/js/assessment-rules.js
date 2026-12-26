@@ -43,7 +43,7 @@ const DanMeokAssessmentRules = (() => {
     return acceptedAnswers.includes(normalize(answer));
   }
 
-  function wordPools(sets, mode, progress, setKey, today, path = DanMeokLearningPaths.initial()) {
+  function wordPools(sets, mode, progress, setKey, today, path) {
     const paths = DanMeokLearningPaths;
     const scope = mode === 'today' ? new Map(paths.words(sets, path, setKey).map(word => [word.id, word])) : new Map();
     const level = paths.levels[mode];

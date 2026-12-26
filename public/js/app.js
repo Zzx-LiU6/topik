@@ -44,7 +44,8 @@ async function loadVocabularyData() {
       throw new Error(`HTTP ${response.status}: 无法访问词库文件`);
     }
 
-    const text = await response.text();
+    const sourceBytes = await response.arrayBuffer();
+    const text = new TextDecoder().decode(sourceBytes);
     let data;
 
     try {
@@ -117,6 +118,8 @@ async function loadVocabularyData() {
       console.warn('部分套装被跳过:', invalidSets);
     }
 
+    // Warm up the optional map without making sequential startup wait for it.
+    DanMeokLearningPaths.loadShuffledMap(allVocabularySets, sourceBytes);
     return allVocabularySets;
 
   } catch (error) {
