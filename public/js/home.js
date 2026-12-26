@@ -92,19 +92,19 @@ function renderHomeView() {
         </div>
       </header>
 
-      <div class="flex flex-wrap justify-center gap-2 mb-4">
-        <button id="home-export-progress" onclick="exportProgress()" class="min-h-11 text-xs px-3 py-2 bg-cream-200 hover:bg-cream-300 rounded-full text-coffee-500 transition">
+      <div class="flex flex-wrap justify-center gap-x-2 gap-y-6 mb-4 md:gap-y-2">
+        <button id="home-export-progress" onclick="exportProgress()" class="home-archive-action text-xs px-3 py-1 bg-cream-200 hover:bg-cream-300 rounded-full text-coffee-500 transition">
           📤 导出进度
         </button>
-        <button onclick="importProgress()" class="min-h-11 text-xs px-3 py-2 bg-cream-200 hover:bg-cream-300 rounded-full text-coffee-500 transition">
+        <button onclick="importProgress()" class="home-archive-action text-xs px-3 py-1 bg-cream-200 hover:bg-cream-300 rounded-full text-coffee-500 transition">
           📥 导入进度
         </button>
         <button onclick="resetAllProgress()"
-                class="min-h-11 text-xs px-3 py-2 bg-red-50 hover:bg-red-100 rounded-full text-red-500 transition">
+                class="home-archive-action text-xs px-3 py-1 bg-red-50 hover:bg-red-100 rounded-full text-red-500 transition">
           🗑 重置全部进度
         </button>
         <button id="home-legacy-storage" onclick="archiveUI.manageLegacy()" hidden
-                class="min-h-11 text-xs px-3 py-2 bg-cream-200 text-coffee-600 rounded-full">管理旧版存储</button>
+                class="home-archive-action text-xs px-3 py-1 bg-cream-200 text-coffee-600 rounded-full">管理旧版存储</button>
       </div>
 
       <!-- 功能模块卡片网格 -->

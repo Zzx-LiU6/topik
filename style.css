@@ -29,6 +29,19 @@ body {
   margin: 0 auto;
 }
 
+/* Extend compact home archive buttons to a 44px touch target on narrow screens. */
+@media (max-width: 767px) {
+  .home-archive-action {
+    position: relative;
+  }
+
+  .home-archive-action::before {
+    content: "";
+    position: absolute;
+    inset: -10px 0;
+  }
+}
+
 /* 文本选中色 */
 ::selection {
   background-color: rgba(139, 115, 85, 0.2);

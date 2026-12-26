@@ -50,7 +50,7 @@ def home_layout(context, url):
                 assert abs(middle - width / 2) <= 1
             else:
                 assert selector["y"] + selector["height"] <= title["y"]
-                assert all(control.bounding_box()["height"] >= 44 for control in controls)
+            assert_archive_layout(page, controls, width)
         if not dark:
             click_action(page, "toggleDarkMode()")
             expect(page.locator("body.dark")).to_be_visible()
@@ -73,17 +73,57 @@ def home_layout(context, url):
     ready(page)
     legacy = name(page, "管理旧版存储")
     expect(legacy).to_be_visible()
-    for width in (320, 390, 768, 1280):
-        page.set_viewport_size({"width": width, "height": 900})
-        assert page.evaluate("document.documentElement.scrollWidth") == width
-        rows = {}
-        for control in [*controls, legacy]:
-            box = control.bounding_box()
-            assert box["height"] >= 44
-            rows.setdefault(box["y"], []).append(box)
-        for boxes in rows.values():
-            middle = (boxes[0]["x"] + boxes[-1]["x"] + boxes[-1]["width"]) / 2
-            assert abs(middle - width / 2) <= 1
+    for dark in (True, False):
+        for width in (320, 390, 768, 1280):
+            page.set_viewport_size({"width": width, "height": 900})
+            assert_archive_layout(page, [*controls, legacy], width)
+        if dark:
+            click_action(page, "toggleDarkMode()")
+            expect(page.locator("body.dark")).to_have_count(0)
+
+    page.set_viewport_size({"width": 320, "height": 900})
+    before = archive(page)
+    export_box = controls[0].bounding_box()
+    page.mouse.click(export_box["x"] + export_box["width"] / 2, export_box["y"] - 8)
+    expect(page.get_by_role("heading", name="导出完整备份")).to_be_visible()
+    name(page, "关闭").click()
+    with page.expect_file_chooser() as picker:
+        controls[1].click()
+    picker.value.set_files([])
+    controls[2].click()
+    expect(name(page, "继续重置")).to_be_visible()
+    expect(name(page, "永久重置")).to_have_count(0)
+    name(page, "继续重置").click()
+    expect(name(page, "永久重置")).to_be_visible()
+    name(page, "取消").click()
+    legacy.click()
+    expect(page.get_by_role("heading", name="管理旧版存储")).to_be_visible()
+    name(page, "关闭").click()
+    assert archive(page) == before
+
+
+def assert_archive_layout(page, controls, width):
+    assert page.evaluate("document.documentElement.scrollWidth") == width
+    level_height = page.locator('[data-learning-level="primary"]').bounding_box()["height"]
+    rows = {}
+    for control in controls:
+        box = control.bounding_box()
+        assert box["height"] == 24 and box["height"] < level_height
+        assert control.evaluate("""(button) => {
+          const style = getComputedStyle(button);
+          return style.paddingTop === '4px' && style.paddingBottom === '4px' &&
+            style.fontSize === '12px' && button.scrollWidth <= button.clientWidth;
+        }""")
+        if width < 768:
+            assert control.evaluate("""(button) => {
+              const {left, top, bottom, width} = button.getBoundingClientRect();
+              const x = left + width / 2;
+              return [top - 9, bottom + 9].every(y => document.elementFromPoint(x, y) === button);
+            }""")
+        rows.setdefault(box["y"], []).append(box)
+    for boxes in rows.values():
+        middle = (boxes[0]["x"] + boxes[-1]["x"] + boxes[-1]["width"]) / 2
+        assert abs(middle - width / 2) <= 1
 
 
 def positions(context, url):
