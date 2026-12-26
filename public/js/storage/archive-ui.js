@@ -10,7 +10,7 @@ const archiveUI = (() => {
     return vocabulary;
   }
 
-  function dialog(title) {
+  function dialog(title, fallbackFocus) {
     const modal = document.createElement('dialog');
     modal.id = 'profile-dialog';
     modal.setAttribute('data-app-dialog', '');
@@ -30,7 +30,8 @@ const archiveUI = (() => {
     modal.addEventListener('cancel', event => { if (modal.dataset.pending) event.preventDefault(); });
     modal.addEventListener('close', () => {
       modal.remove();
-      if (trigger?.isConnected) trigger.focus();
+      if (trigger?.isConnected && !trigger.hidden) trigger.focus();
+      else fallbackFocus?.focus();
     });
     document.body.append(modal);
     modal.showModal();
@@ -268,7 +269,7 @@ const archiveUI = (() => {
 
   function manageLegacy() {
     if (getOpenDialog() || storageRestriction || businessStorage.busy || state.currentView !== 'home') return;
-    const ui = dialog('管理旧版存储');
+    const ui = dialog('管理旧版存储', document.getElementById('home-export-progress'));
     const legacy = DanMeokLegacyStorage.read();
     const entries = Object.entries(legacy).filter(([, item]) => item.status !== 'missing');
     button(ui.actions, '关闭', ui.close).focus();
@@ -289,6 +290,7 @@ const archiveUI = (() => {
         return;
       }
       const report = DanMeokLegacyStorage.removeReviewed(legacy);
+      refreshLegacyStorageEntry();
       confirm.remove();
       const deleted = Object.values(report).filter(result => result === 'removed').length;
       const remaining = Object.entries(report).filter(([, result]) => !['removed', 'absent'].includes(result));

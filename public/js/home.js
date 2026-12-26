@@ -24,6 +24,13 @@ async function selectLearningLevel(level) {
   }
 }
 
+function refreshLegacyStorageEntry() {
+  const entry = document.getElementById('home-legacy-storage');
+  if (entry) {
+    entry.hidden = Object.values(DanMeokLegacyStorage.read()).every(item => item.status === 'missing');
+  }
+}
+
 function renderHomeView() {
   const today = getToday();
   const path = state.learningPath;
@@ -64,39 +71,40 @@ function renderHomeView() {
   elements.app.innerHTML = `
     <div>
       <!-- 头部 -->
-      <header class="text-center mb-8">
-        <h1 class="text-2xl md:text-3xl font-medium text-coffee-600 mb-2">🍽️ 단어 먹방</h1>
-        <p class="text-sm text-coffee-400">一口气吃掉 TOPIK 5426 词</p>
-        <button onclick="toggleDarkMode()" class="mt-2 text-xs px-3 py-1 rounded-full bg-cream-200 hover:bg-cream-300 text-coffee-500 transition">
-          ${state.darkMode ? '☀️ 日间模式' : '🌙 夜间模式'}
-        </button>
-        </header>
-      
-      <div class="flex justify-center gap-2 mb-4">
-        <button onclick="exportProgress()" class="text-xs px-3 py-1 bg-cream-200 hover:bg-cream-300 rounded-full text-coffee-500 transition">
+      <header class="grid gap-y-2 mb-4 md:grid-cols-[1fr_auto_1fr]">
+        <div class="row-start-2 text-center md:col-start-2 md:row-start-1">
+          <h1 class="text-2xl md:text-3xl font-medium text-coffee-600 mb-2">🍽️ 단어 먹방</h1>
+          <p class="text-sm text-coffee-400">一口气吃掉 TOPIK 5426 词</p>
+          <button onclick="toggleDarkMode()" class="mt-2 text-xs px-3 py-1 rounded-full bg-cream-200 hover:bg-cream-300 text-coffee-500 transition">
+            ${state.darkMode ? '☀️ 日间模式' : '🌙 夜间模式'}
+          </button>
+        </div>
+
+        <div role="group" aria-label="新词学习等级" class="row-start-1 self-start justify-self-end flex flex-wrap justify-end gap-1.5 md:col-start-3 md:gap-2">
+          ${Object.entries(DanMeokLearningPaths.levels).map(([level, info]) => {
+            const selected = level === path.level;
+            return `<button type="button" data-learning-level="${level}" aria-pressed="${selected}"
+              class="shrink-0 min-h-11 rounded-full border px-3 py-1.5 text-xs md:min-h-0 md:px-4 md:py-2 md:text-sm ${selected
+                ? 'bg-coffee-500 text-white border-coffee-500 font-medium' : 'bg-cream-200 text-coffee-600 border-cream-300'}">
+              ${selected ? '<span aria-hidden="true">✓ </span>' : ''}${info.label}
+            </button>`;
+          }).join('')}
+        </div>
+      </header>
+
+      <div class="flex flex-wrap justify-center gap-2 mb-4">
+        <button id="home-export-progress" onclick="exportProgress()" class="min-h-11 text-xs px-3 py-2 bg-cream-200 hover:bg-cream-300 rounded-full text-coffee-500 transition">
           📤 导出进度
         </button>
-        <button onclick="importProgress()" class="text-xs px-3 py-1 bg-cream-200 hover:bg-cream-300 rounded-full text-coffee-500 transition">
+        <button onclick="importProgress()" class="min-h-11 text-xs px-3 py-2 bg-cream-200 hover:bg-cream-300 rounded-full text-coffee-500 transition">
           📥 导入进度
         </button>
-      </div>
-      <div class="flex justify-center gap-2 mb-4">
         <button onclick="resetAllProgress()"
-                class="text-xs px-3 py-1 bg-red-50 hover:bg-red-100 rounded-full text-red-500 transition">
+                class="min-h-11 text-xs px-3 py-2 bg-red-50 hover:bg-red-100 rounded-full text-red-500 transition">
           🗑 重置全部进度
         </button>
-        <button onclick="archiveUI.manageLegacy()" class="text-xs px-3 py-1 bg-cream-200 text-coffee-600 rounded-full">管理旧版存储</button>
-      </div>
-
-      <div role="group" aria-label="新词学习等级" class="flex flex-wrap justify-center gap-2 mb-4">
-        ${Object.entries(DanMeokLearningPaths.levels).map(([level, info]) => {
-          const selected = level === path.level;
-          return `<button type="button" data-learning-level="${level}" aria-pressed="${selected}"
-            class="rounded-full border px-4 py-2 text-sm ${selected
-              ? 'bg-coffee-500 text-white border-coffee-500 font-medium' : 'bg-cream-200 text-coffee-600 border-cream-300'}">
-            ${selected ? '<span aria-hidden="true">✓ </span>' : ''}${info.label}
-          </button>`;
-        }).join('')}
+        <button id="home-legacy-storage" onclick="archiveUI.manageLegacy()" hidden
+                class="min-h-11 text-xs px-3 py-2 bg-cream-200 text-coffee-600 rounded-full">管理旧版存储</button>
       </div>
 
       <!-- 功能模块卡片网格 -->
@@ -260,5 +268,6 @@ function renderHomeView() {
   for (const control of elements.app.querySelectorAll('[data-learning-level]')) {
     control.addEventListener('click', () => selectLearningLevel(control.dataset.learningLevel));
   }
+  refreshLegacyStorageEntry();
   updateHomeLearningDay(today);
 }

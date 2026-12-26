@@ -28,6 +28,64 @@ def learned_set(number):
     return [item(w["id"], permanent=True) for w in WORDS[str(number)]]
 
 
+def home_layout(context, url):
+    page = open_page(context, url)
+    group = page.get_by_role("group", name="新词学习等级")
+    heading = page.locator("#app h1")
+    controls = [page.locator(f'[onclick="{action}()"]')
+                for action in ("exportProgress", "importProgress", "resetAllProgress")]
+    expect(name(page, "管理旧版存储")).to_be_hidden()
+    for dark in (False, True):
+        for width in (320, 390, 768, 1280):
+            page.set_viewport_size({"width": width, "height": 900})
+            title, selector = heading.bounding_box(), group.bounding_box()
+            assert abs(title["x"] + title["width"] / 2 - width / 2) <= 1
+            assert page.evaluate("document.documentElement.scrollWidth") == width
+            if width >= 768:
+                assert abs(selector["y"] - title["y"]) <= 1
+                assert selector["x"] >= title["x"] + title["width"]
+                boxes = [control.bounding_box() for control in controls]
+                assert max(box["y"] for box in boxes) - min(box["y"] for box in boxes) <= 1
+                middle = (boxes[0]["x"] + boxes[-1]["x"] + boxes[-1]["width"]) / 2
+                assert abs(middle - width / 2) <= 1
+            else:
+                assert selector["y"] + selector["height"] <= title["y"]
+                assert all(control.bounding_box()["height"] >= 44 for control in controls)
+        if not dark:
+            click_action(page, "toggleDarkMode()")
+            expect(page.locator("body.dark")).to_be_visible()
+
+    initial = page.locator('[data-learning-level="primary"]')
+    intermediate = page.locator('[data-learning-level="intermediate"]')
+    initial.focus()
+    page.keyboard.press("Tab")
+    expect(intermediate).to_be_focused()
+    page.keyboard.press("Space")
+    expect(intermediate).to_have_attribute("aria-pressed", "true")
+    expect(intermediate).to_be_focused()
+    page.reload()
+    ready(page)
+    expect(intermediate).to_have_attribute("aria-pressed", "true")
+    expect(intermediate.locator('[aria-hidden="true"]')).to_have_text("✓")
+
+    page.evaluate("localStorage.setItem('topik_current_set_v3', '2')")
+    page.reload()
+    ready(page)
+    legacy = name(page, "管理旧版存储")
+    expect(legacy).to_be_visible()
+    for width in (320, 390, 768, 1280):
+        page.set_viewport_size({"width": width, "height": 900})
+        assert page.evaluate("document.documentElement.scrollWidth") == width
+        rows = {}
+        for control in [*controls, legacy]:
+            box = control.bounding_box()
+            assert box["height"] >= 44
+            rows.setdefault(box["y"], []).append(box)
+        for boxes in rows.values():
+            middle = (boxes[0]["x"] + boxes[-1]["x"] + boxes[-1]["width"]) / 2
+            assert abs(middle - width / 2) <= 1
+
+
 def positions(context, url):
     page = open_page(context, url)
     cursor(page, learning_path())
@@ -425,7 +483,7 @@ if __name__ == "__main__":
     base = args.url.rstrip("/") + "/"
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=args.chromium)
-        for test in (positions, endpoints, assessments_and_backup, old_profile, concurrent_changes,
+        for test in (home_layout, positions, endpoints, assessments_and_backup, old_profile, concurrent_changes,
                      cross_tab_progress_after_level_change, cross_tab_progress_after_next_set,
                      leaving_during_path_changes, path_snapshot_failures):
             context, errors = isolated(browser, base)

@@ -74,6 +74,25 @@ def fresh_and_test_archive(context, url):
     assert with_hash.evaluate("legacyWrites") == []
 
 
+def legacy_empty_or_invalid(context, url):
+    page = open_page(context, url)
+    baseline = archive(page)
+    entry = name(page, "管理旧版存储")
+    expect(entry).to_be_hidden()
+    for raw in ("", "[broken"):
+        page.evaluate("raw => localStorage.setItem('topik_wrong_words', raw)", raw)
+        page.reload()
+        ready(page)
+        entry.click()
+        expect(page.locator("#profile-dialog")).to_contain_text("JSON 损坏")
+        assert download(page, "下载旧档原始内容")["storage"] == {"topik_wrong_words": raw}
+        name(page, "确认删除已核对的旧键").click()
+        expect(entry).to_be_hidden()
+        name(page, "关闭").click()
+        assert local_contents(page) == {}
+        assert archive(page) == baseline
+
+
 def legacy_cleanup(context, url):
     page = context.new_page()
     page.goto(url + "data/vocabulary.json")
@@ -92,8 +111,12 @@ def legacy_cleanup(context, url):
     baseline = archive(page)
     assert baseline["profile"]["learningPath"]["positions"] == {"primary": 1, "intermediate": 91}
     assert baseline["profile"]["progress"] == baseline["profile"]["wrongWords"] == []
-    name(page, "管理旧版存储").click()
+    entry = name(page, "管理旧版存储")
+    expect(entry).to_be_visible()
+    entry.click()
+    assert download(page, "下载旧档原始内容")["storage"] == LEGACY
     name(page, "关闭").click()
+    expect(entry).to_be_visible()
     assert local_contents(page) == LEGACY | OTHER
 
     name(page, "管理旧版存储").click()
@@ -115,6 +138,7 @@ def legacy_cleanup(context, url):
     expect(dialog).to_contain_text("topik_wrong_words · 仍然存在")
     assert local_contents(page) == (OTHER | {"topik_current_set_v3": "9", "topik_wrong_words": "[broken"})
     assert archive(page) == baseline
+    expect(entry).to_be_visible()
 
     page.reload()
     ready(page)
@@ -124,8 +148,10 @@ def legacy_cleanup(context, url):
     name(page, "确认删除已核对的旧键").click()
     expect(dialog).to_contain_text("已确认删除 2 项")
     assert local_contents(page) == OTHER
+    expect(entry).to_be_hidden()
     assert all(call[0] == "remove" and call[1] in LEGACY for call in page.evaluate("legacyWrites"))
     name(page, "关闭").click()
+    expect(page.locator("#home-export-progress")).to_be_focused()
     old_writer.evaluate("value => localStorage.setItem('topik_wrong_words',value)", LEGACY["topik_bookmarked_words_v3"])
     page.add_init_script("""Storage.prototype.getItem = function() {
       throw new DOMException('legacy reads forbidden after activation','SecurityError');
@@ -136,6 +162,12 @@ def legacy_cleanup(context, url):
     assert archive(page) == baseline
     assert local_contents(page) == OTHER | {"topik_wrong_words": '["가게"]'}
     assert page.evaluate("legacyWrites") == []
+    expect(entry).to_be_visible()
+    entry.click()
+    expect(dialog).to_contain_text("topik_wrong_words · 无法读取")
+    expect(name(page, "确认删除已核对的旧键")).to_have_count(0)
+    name(page, "关闭").click()
+
 
     click_action(page, "startLearnNew()")
     page.locator(LEARN).click()
@@ -281,7 +313,7 @@ def main():
     base = args.url.rstrip("/") + "/"
     assert urlsplit(base).hostname in ("127.0.0.1", "localhost", "::1")
     with sync_playwright() as pw, pw.chromium.launch(executable_path=args.chromium) as browser:
-        for case in (fresh_and_test_archive, legacy_cleanup, corrupt_core_and_versions, pending_and_runtime_failure):
+        for case in (fresh_and_test_archive, legacy_cleanup, legacy_empty_or_invalid, corrupt_core_and_versions, pending_and_runtime_failure):
             context, errors = isolated(browser, base)
             with context:
                 case(context, base)
