@@ -260,15 +260,17 @@ function renderHomeView() {
 
       <!-- ========== 页面最底部来源标注（整页底端，不在卡片里） ========== -->
       <div class="mt-12 text-center text-sm text-coffee-300 pb-4">
-        <span>单词来源：</span>
-        <a 
-          href="https://www.topik.go.kr/TWINFO/TWINFO0021.do?bbsId=BBSMSTR00073&nttId=1553&nttClCode1=ALL&pageIndex=2&searchType=&searchWord=" 
-          target="_blank" 
-          class="underline text-coffee-500 hover:text-coffee-600 transition-colors"
-        >
-          TOPIK 공식 단어 목록
-        </a>
-        <span> · </span><span class="home-credit">made by <span class="home-credit-name">LiU</span></span>
+        <div>
+          <span>单词来源：</span>
+          <a
+            href="https://www.topik.go.kr/TWINFO/TWINFO0021.do?bbsId=BBSMSTR00073&nttId=1553&nttClCode1=ALL&pageIndex=2&searchType=&searchWord="
+            target="_blank"
+            class="underline text-coffee-500 hover:text-coffee-600 transition-colors"
+          >
+            TOPIK 공식 단어 목록
+          </a>
+        </div>
+        <div class="home-credit">Made by <span class="home-credit-name">LiU</span></div>
       </div>
     </div>
   `;
