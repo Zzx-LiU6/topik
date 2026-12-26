@@ -268,7 +268,7 @@ function renderHomeView() {
         >
           TOPIK 공식 단어 목록
         </a>
-        <span> · made by LiU</span>
+        <span> · </span><span class="home-credit">made by <span class="home-credit-name">LiU</span></span>
       </div>
     </div>
   `;

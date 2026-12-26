@@ -47,6 +47,24 @@ body {
   }
 }
 
+.home-credit {
+  color: #7E7167;
+  font-size: 11px;
+}
+
+.home-credit-name {
+  color: #956522;
+  font-weight: 600;
+}
+
+body.dark .home-credit {
+  color: #AE9D8D;
+}
+
+body.dark .home-credit-name {
+  color: #9AB5D8;
+}
+
 /* 文本选中色 */
 ::selection {
   background-color: rgba(139, 115, 85, 0.2);

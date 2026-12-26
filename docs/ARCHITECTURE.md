@@ -1,6 +1,6 @@
 # DanMeok 架构
 
-本文记录 V1.3 发布候选的实现架构。
+本文记录 V1.3 的实现架构。
 
 ## 运行与构建
 Vanilla JavaScript + Tailwind CSS + Vite。`index.html` 为入口，`style.css` 为样式，`public/js/` 经典脚本及 `public/data/` 下的原始词库及乱序映射静态复制。Cloudflare Pages 根目录 `npm run build`，输出 `dist`，main 自动生产部署。无业务后端。普通朗读优先浏览器语音，失败可尝试 Google TTS（文本外发）；听力使用浏览器语音。

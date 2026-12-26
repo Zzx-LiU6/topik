@@ -14,4 +14,4 @@ python3 scripts/generate_fixed_shuffle.py
 
 V1.3 使用 IndexedDB 物理版本 1、逻辑档案版本 6、备份格式 3。V1.2 档案原子升级后保留顺序模式，可导入 V1.2 格式 2 的有效备份。建档后学习方式锁定，重置或完整备份覆盖可更换模式。今日测验会话记录原学习模式、映射版本、等级和底层套号。
 
-原始词库 SHA-256 为 `043b6c0ff8d890d003cc494bb3ecffd5f87325b254d351e4cc36484b29be4fa8`。发布候选映射 SHA-256 为 `9829a1204b61f26bfec47ca72413e8d206876f9c507bd1bccc1e6ae2a7126849`。
+原始词库 SHA-256 为 `043b6c0ff8d890d003cc494bb3ecffd5f87325b254d351e4cc36484b29be4fa8`。固定映射 SHA-256 为 `9829a1204b61f26bfec47ca72413e8d206876f9c507bd1bccc1e6ae2a7126849`。
