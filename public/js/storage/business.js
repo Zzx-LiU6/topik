@@ -36,12 +36,7 @@ const businessStorage = (() => {
       words = new Map(Object.values(allVocabularySets).flat().map(word => [word.id, word]));
       repository = DanMeokRepository.create(opened.value, DanMeokValidation.vocabularyIndex(allVocabularySets));
     }
-    let loaded = await repository.loadActiveProfile();
-    if (loaded.code === 'UPGRADE_REQUIRED') {
-      const upgraded = await repository.upgradeProfile();
-      if (!upgraded.ok) return upgraded;
-      loaded = await repository.loadActiveProfile();
-    }
+    let loaded = await loadWithUpgrade();
     if (loaded.code === 'NOT_INITIALIZED') {
       // An existing profile, including a reset profile, bypasses legacy detection.
       if (!confirmed) {
@@ -52,21 +47,38 @@ const businessStorage = (() => {
       }
       if (!path) return { ok: false, code: 'CREATE_PROFILE' };
       const mapping = await DanMeokLearningPaths.ensureMap(allVocabularySets, path, true);
-      if (!mapping.ok) return mapping;
-      const initialized = await repository.initializeProfile(undefined, path);
-      if (!initialized.ok && !['CONFLICT', 'UPGRADE_REQUIRED'].includes(initialized.code)) return initialized;
-      if (initialized.code === 'UPGRADE_REQUIRED') return open();
-      loaded = await repository.loadActiveProfile();
+      if (mapping.ok) {
+        const initialized = await repository.initializeProfile(undefined, path);
+        if (!initialized.ok && !['CONFLICT', 'UPGRADE_REQUIRED'].includes(initialized.code)) return initialized;
+      }
+      loaded = await loadWithUpgrade();
+      if (!mapping.ok && loaded.code === 'NOT_INITIALIZED') return mapping;
     }
     loaded = await checkActiveMapping(loaded);
     if (loaded.ok) applySnapshot(loaded.value);
     return loaded;
   }
 
+  async function loadWithUpgrade() {
+    const loaded = await repository.loadActiveProfile();
+    if (loaded.code !== 'UPGRADE_REQUIRED') return loaded;
+    const upgraded = await repository.upgradeProfile();
+    return upgraded.ok ? repository.loadActiveProfile() : upgraded;
+  }
+
   async function checkActiveMapping(result) {
     if (!result.ok) return result;
-    const mapping = await DanMeokLearningPaths.ensureMap(allVocabularySets, result.value.meta.learningPath);
-    return mapping.ok ? result : mapping;
+    const path = result.value.meta.learningPath;
+    const status = DanMeokLearningPaths.mapStatus(allVocabularySets, path);
+    if (status.code !== 'MAP_NOT_READY') return status.ok ? result : status;
+
+    await DanMeokLearningPaths.ensureMap(allVocabularySets, path);
+    // The full read revalidates the active generation, revision and path
+    // together, even when the map failed. Only one shuffled map is supported.
+    const latest = await repository.loadActiveProfile();
+    if (!latest.ok) return latest;
+    const latestStatus = DanMeokLearningPaths.mapStatus(allVocabularySets, latest.value.meta.learningPath);
+    return latestStatus.ok ? latest : latestStatus;
   }
 
   function protectAfterStorageFailure(result, fullRead = false) {

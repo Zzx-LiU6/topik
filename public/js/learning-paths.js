@@ -9,6 +9,7 @@ const DanMeokLearningPaths = (() => {
   const hasLevel = level => typeof level === 'string' && Object.hasOwn(levels, level);
 
   const shuffledSha256 = '9829a1204b61f26bfec47ca72413e8d206876f9c507bd1bccc1e6ae2a7126849';
+  const mapLoadTimeoutMs = 10000;
   const modes = Object.freeze({ sequential: '顺序学习', shuffled: '乱序学习' });
 
   function initial(selectedMode = mode, level = 'primary') {
@@ -100,12 +101,19 @@ const DanMeokLearningPaths = (() => {
 
   async function fetchShuffledSets(sets, sourceBytes) {
     let response, raw;
+    const controller = new AbortController();
+    const deadline = setTimeout(() => controller.abort(), mapLoadTimeoutMs);
     try {
-      response = await fetch('./data/learning-maps/shuffled-v1.json');
+      response = await fetch('./data/learning-maps/shuffled-v1.json', { signal: controller.signal });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       raw = await response.arrayBuffer();
     } catch (error) {
+      if (controller.signal.aborted) {
+        throw pathError('MAP_LOAD_TIMEOUT', '加载固定乱序映射超时，请重试。');
+      }
       throw pathError('MAP_LOAD_FAILED', `无法加载固定乱序映射（${error.message}）。`);
+    } finally {
+      clearTimeout(deadline);
     }
 
     let document;

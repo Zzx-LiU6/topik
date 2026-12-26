@@ -60,13 +60,20 @@ const archiveUI = (() => {
   async function whilePending(ui, work) {
     if (ui.modal.dataset.pending) return;
     ui.modal.dataset.pending = 'true';
-    const controls = Array.from(ui.actions.querySelectorAll('button:not(:disabled)'));
+    const focused = document.activeElement;
+    const controls = [
+      ...ui.actions.querySelectorAll('button:not(:disabled)'),
+      ...ui.modal.querySelectorAll('input[type="radio"]:not(:disabled)')
+    ];
     controls.forEach(control => { control.disabled = true; });
     try {
       await work();
     } finally {
       controls.forEach(control => { control.disabled = false; });
       delete ui.modal.dataset.pending;
+      if (controls.includes(focused) && focused.isConnected && document.activeElement === document.body) {
+        focused.focus({ preventScroll: true });
+      }
     }
   }
 
@@ -154,6 +161,7 @@ const archiveUI = (() => {
   }
 
   function finishReplacement(ui, result, message) {
+    const dialogStillOpen = ui.modal.open;
     ui.close();
     setLearnQueue(null);
     if (!result.refreshed) {
@@ -162,7 +170,8 @@ const archiveUI = (() => {
       return;
     }
     state.targetWord = null;
-    goHome();
+    if (dialogStillOpen) goHome();
+    else renderCurrentView();
     showToast(message, 4000);
   }
 
@@ -280,6 +289,7 @@ const archiveUI = (() => {
       paragraph(ui.body, `新档案将使用${DanMeokLearningPaths.modes[path.mode]}，从${DanMeokLearningPaths.levels[path.level].label}开始。`);
       button(ui.actions, '取消', ui.close).focus();
       const confirm = button(ui.actions, '永久重置', () => whilePending(ui, async () => {
+        ui.status.textContent = '正在重置学习档案…';
         const empty = businessStorage.emptyProfile(snapshot.value.profile.preferences, path);
         const result = await businessStorage.replaceProfile(snapshot.value.meta, empty);
         if (result.ok) finishReplacement(ui, result, '已永久重置学习档案，主题偏好已保留。');
@@ -332,8 +342,9 @@ const archiveUI = (() => {
   }
 
   function renderCreation() {
+    if (elements.app.firstElementChild?.matches('[data-profile-creation][data-pending]')) return;
     elements.app.innerHTML = `
-      <section class="rounded-3xl bg-cream-100 p-5 space-y-3">
+      <section data-profile-creation class="rounded-3xl bg-cream-100 p-5 space-y-3">
         <h1 class="text-xl font-medium">创建学习档案</h1>
         <p>学习方式在建档后锁定。如需更换，可以重置档案或恢复完整备份。学习等级可随时切换。</p>
         <div data-choices></div><div data-actions></div><p data-status role="status"></p>
@@ -345,15 +356,20 @@ const archiveUI = (() => {
     button(ui.actions, '确认建档', () => whilePending(ui, async () => {
       if (enabling) return;
       enabling = true;
+      const origin = viewRevision;
+      const path = selection();
+      ui.status.textContent = path.mode === 'shuffled' ?
+        '正在验证固定乱序映射并创建档案…' : '正在创建学习档案…';
       try {
-        const result = await businessStorage.open(true, selection());
+        const result = await businessStorage.open(true, path);
         if (!result.ok) {
           ui.status.textContent = '未能建档。' + messageFor(result) +
             (result.code?.startsWith('MAP_') ? '可再次确认以重试，或选择顺序学习。' : '');
           return;
         }
         storageRestriction = null;
-        goHome();
+        if (origin === viewRevision) goHome();
+        else renderCurrentView();
       } finally {
         enabling = false;
       }
@@ -491,8 +507,11 @@ const archiveUI = (() => {
     const { selection } = pathChoices(ui.body, DanMeokLearningPaths.initial());
     button(ui.actions, '确认启用空档案', () => whilePending(ui, async () => {
       enabling = true;
+      const path = selection();
+      ui.status.textContent = path.mode === 'shuffled' ?
+        '正在验证固定乱序映射并启用新版档案…' : '正在启用新版档案…';
       try {
-        const result = await (legacyProfile ? businessStorage.replaceLegacyProfile(observed.detail, selection()) : businessStorage.open(true, selection()));
+        const result = await (legacyProfile ? businessStorage.replaceLegacyProfile(observed.detail, path) : businessStorage.open(true, path));
         if (!result.ok) {
           ui.status.textContent = result.code === 'CONFLICT' ?
             '旧档案已在其他标签页变化。请关闭此弹窗并刷新页面后重新确认。' :
@@ -502,8 +521,10 @@ const archiveUI = (() => {
         storageRestriction = null;
         if (legacyProfile) finishReplacement(ui, result, '已启用 V1.3 空档案。');
         else {
+          const dialogStillOpen = ui.modal.open;
           ui.close();
-          goHome();
+          if (dialogStillOpen) goHome();
+          else renderCurrentView();
         }
       } finally {
         enabling = false;

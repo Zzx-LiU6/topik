@@ -199,9 +199,11 @@ def voice_views(context, url):
             click_action(page, 'startWrongReview()')
         elif not card:
             click_action(page, "startLearnWord('set1-1')")
-        current_archive = archive(page)
         if card:
             word(page, target)
+        # The wrong-review card mounts only after its session transaction commits.
+        current_archive = archive(page)
+        if card:
             page.locator(SPEAKER).click()
         else:
             page.locator('[onclick="speakDetailWord(this)"]').click()

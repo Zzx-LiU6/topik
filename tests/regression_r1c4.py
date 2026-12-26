@@ -478,7 +478,7 @@ def concurrent_and_generation(context, url):
     assert session(holder, "spell")["index"] == 0
     resume(a, "spell", 0, 2)
 
-    # Old archives are rejected. A valid V1.2 backup without sessions ends the active sessions.
+    # Old archives are rejected. A valid backup without sessions ends the active sessions.
     upload(holder, dict(wordProgress={}, currentSet=1, bookmarkedWords=[]))
     expect(holder.locator(DIALOG)).to_contain_text("与 V1.3 不兼容")
     name(holder, "关闭").click()
@@ -487,11 +487,13 @@ def concurrent_and_generation(context, url):
     preview(holder)
     accept(holder)
     assert active_quizzes(holder) == set()
+    # The restored archive still excludes the 18 permanently mastered words.
+    eligible_count = 2
     home(a)
-    start(a, "quiz", 10)
+    start(a, "quiz", eligible_count)
     home(b)
-    start(b, "listen", 10)
-    start(holder, "spell", 10)
+    start(b, "listen", eligible_count)
+    start(holder, "spell", eligible_count)
     home(holder)
     assert holder.evaluate("""async () => {
       return businessStorage.commit({changes:[{
@@ -504,14 +506,15 @@ def concurrent_and_generation(context, url):
     home(holder)
     assert {s["type"] for s in archive(holder)["profile"]["sessions"]} == {*TYPES, "wrongReview"}
     old_quiz = session(a, "quiz")
-    # Submit the first 9 answers and keep the last question pending in A.
-    for i in range(9):
+    # Commit the answers up to the last question and keep its feedback pending in A.
+    last_index = eligible_count - 1
+    for i in range(last_index):
         answer(a, "quiz", True)
-        committed(a, "quiz", i+1, 10)
-    last_choice = session(a, "quiz")["questions"][9]["correctIndex"]
+        committed(a, "quiz", i+1, eligible_count)
+    last_choice = session(a, "quiz")["questions"][last_index]["correctIndex"]
     a.locator(f'[data-assessment-answer="{last_choice}"]').click()
     wait_save(a)
-    question(a, 9, 10)
+    question(a, last_index, eligible_count)
     assert session(a, "quiz")["sessionId"] == old_quiz["sessionId"]
     click_action(holder, "resetAllProgress()")
     button(holder, "继续重置").click()

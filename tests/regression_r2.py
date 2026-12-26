@@ -129,9 +129,12 @@ def generation_matrix(context, url):
 
 def unbuildable_scope(context, url):
     page = context.new_page()
-    page.route("**/data/vocabulary.json", lambda route: route.fulfill(json={"1": WORDS["1"][:3]}))
+    page.route("**/data/vocabulary.json", lambda route: route.fulfill(
+        json={"1": WORDS["1"][:2], "91": WORDS["91"][:1]}))
     page.goto(url)
     expect(page.locator("#loading")).to_be_hidden()
+    button(page, "确认建档").click()
+    expect(button(page, "确认建档")).to_have_count(0)
     baseline = archive(page)
     for kind in ("quiz", "listen"):
         choose_mode(page, kind, "all")

@@ -31,17 +31,20 @@ def creation(context, url):
     peer = context.new_page()
     peer.goto(url)
     ready(peer, create=False)
-    for tab, mode in ((page, "shuffled"), (peer, "sequential")):
+    for tab, mode, level in ((page, "shuffled", "primary"), (peer, "sequential", "intermediate")):
         tab.locator(f'[name="archive-mode"][value="{mode}"]').check()
-        tab.locator('[name="archive-level"][value="intermediate"]').check()
+        tab.locator(f'[name="archive-level"][value="{level}"]').check()
     page.evaluate("document.querySelector('[data-actions] button').click()")
     peer.evaluate("document.querySelector('[data-actions] button').click()")
     for tab in (page, peer):
-        expect(tab.locator('[data-learning-level="intermediate"]')).to_have_attribute("aria-pressed", "true")
+        expect(tab.locator(".home-mode-action")).to_be_visible()
     before = archive(page)
     assert before == archive(peer)
     mode = before["profile"]["learningPath"]["mode"]
-    assert before["profile"]["learningPath"] == path(mode, "intermediate")
+    level = "primary" if mode == "shuffled" else "intermediate"
+    assert before["profile"]["learningPath"] == path(mode, level)
+    for tab in (page, peer):
+        expect(tab.locator(f'[data-learning-level="{level}"]')).to_have_attribute("aria-pressed", "true")
     assert page.evaluate("""() => withTestRepo(async repo => {
       const {meta} = (await repo.loadActiveProfile()).value;
       return (await repo.commitChanges({generation: meta.generation, changes: [],
@@ -67,6 +70,153 @@ def creation(context, url):
                 assert not errors, errors
 
 
+def pending_creation(context, url):
+    for width in (320, 390):
+        ctx, errors = isolated(context.browser, url)
+        with ctx:
+            page = ctx.new_page()
+            page.set_viewport_size({"width": width, "height": 640})
+            page.clock.install(time="2025-01-08T12:00:00Z")
+            page.clock.pause_at("2025-01-08T12:00:01Z")
+            requests = []
+            page.route(MAP_ROUTE, lambda route: requests.append(route))
+            page.goto(url)
+            ready(page, create=False)
+            choose_profile(page, "shuffled", "primary")
+            expect(page.locator("[data-status]")).to_contain_text("正在验证固定乱序映射并创建档案")
+            assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+            for radio in page.get_by_role("radio").all():
+                expect(radio).to_be_disabled()
+                expect(radio).to_be_visible()
+            expect(name(page, "确认建档")).to_be_disabled()
+            page.get_by_text("按照原始词库顺序。", exact=True).click(force=True)
+            page.get_by_text("中级 · 3635 词，182 套", exact=True).click(force=True)
+            page.keyboard.press("Enter")
+            expect(page.locator('[name="archive-mode"]:checked')).to_have_value("shuffled")
+            expect(page.locator('[name="archive-level"]:checked')).to_have_value("primary")
+            assert page.evaluate("async () => (await withTestRepo(repo => repo.loadActiveProfile())).code") == "NOT_INITIALIZED"
+            assert len(requests) == 1
+            if width == 320:
+                # Exercise a hung request without a real-time test delay.
+                page.clock.run_for(10001)
+                expect(page.locator("[data-status]")).to_contain_text("超时")
+                expect(name(page, "确认建档")).to_be_enabled()
+                assert page.evaluate("async () => (await withTestRepo(repo => repo.loadActiveProfile())).code") == "NOT_INITIALIZED"
+                requests[0].abort()
+                page.unroute(MAP_ROUTE)
+                choose_profile(page, "shuffled", "intermediate")
+                expected = path("shuffled", "intermediate")
+            else:
+                requests[0].continue_()
+                expected = path("shuffled")
+            expect(page.locator(".home-mode-action")).to_be_visible()
+            assert archive(page)["profile"]["learningPath"] == expected
+            assert archive(page)["meta"]["revision"] == 0
+            assert not errors, errors
+
+
+def startup_during_mapping(context, url):
+    writer = context.new_page()
+    writer.goto(url)
+    ready(writer)
+    sequential = export(writer)
+    for change in ("reset", "restore", "path", "failed-map"):
+        replace(writer, learningPath=path("shuffled"), progress=[item("set1-1")])
+        writer.reload()
+        ready(writer)
+        reader = context.new_page()
+        reader.clock.install(time="2025-01-08T12:00:00Z")
+        reader.clock.pause_at("2025-01-08T12:00:01Z")
+        requests = []
+        reader.route(MAP_ROUTE, lambda route: requests.append(route))
+        reader.add_init_script("""(() => {
+          const transaction = IDBDatabase.prototype.transaction;
+          IDBDatabase.prototype.transaction = function (...args) {
+            const tx = transaction.apply(this, args);
+            if (tx.mode === 'readonly' && tx.objectStoreNames.contains('preferences')) {
+              tx.addEventListener('complete', () => { window.profileRead = true; });
+            }
+            return tx;
+          };
+        })()""")
+        reader.goto(url)
+        reader.wait_for_function("window.profileRead")
+        expect(reader.locator("#loading")).to_be_visible()
+        assert len(requests) == 1
+        if change == "reset":
+            click_action(writer, "resetAllProgress()")
+            choose_profile(writer, "sequential", "intermediate", "继续重置")
+            name(writer, "永久重置").click()
+            expect(writer.locator(DIALOG)).to_have_count(0)
+        elif change in ("restore", "failed-map"):
+            upload(writer, sequential)
+            preview(writer)
+            accept(writer)
+        else:
+            select(writer, "intermediate")
+            assert writer.evaluate("""() => businessStorage.commit({
+              changes: [], pathChange: { next: true, expectedRevision: businessStorage.pathRevision }
+            })""")
+            reader.evaluate("location.hash = 'overview'")
+        latest = archive(writer)
+        if change == "failed-map":
+            requests[0].fulfill(status=503)
+        else:
+            requests[0].continue_()
+        ready(reader, create=False)
+        if change == "path":
+            expect(reader.locator("#search-input")).to_be_visible()
+        else:
+            expect(reader.locator(".home-mode-action")).to_have_accessible_name("顺序学习")
+        assert reader.evaluate("state.learningPath") == latest["profile"]["learningPath"]
+        assert reader.evaluate("businessStorage.generation") == latest["meta"]["generation"]
+        assert reader.evaluate("businessStorage.pathRevision") == latest["meta"]["pathRevision"]
+        assert archive(reader) == latest
+        expect(reader.locator("#flashcard")).to_have_count(0)
+        reader.close()
+
+
+def pending_cutover_and_reset(context, url):
+    page = context.new_page()
+    page.clock.install(time="2025-01-08T12:00:00Z")
+    page.clock.pause_at("2025-01-08T12:00:01Z")
+    legacy_key = "topik_current_set_v3"
+    page.add_init_script(f"localStorage.setItem('{legacy_key}', '2')")
+    requests = []
+    page.route(MAP_ROUTE, lambda route: requests.append(route))
+    page.goto(url)
+    ready(page, create=False)
+    name(page, "以空档案启用新版").click()
+    choose_profile(page, "shuffled", "intermediate", "确认启用空档案")
+    expect(page.locator(f"{DIALOG} [data-status]")).to_contain_text("正在验证固定乱序映射并启用新版档案")
+    for radio in page.get_by_role("radio").all():
+        expect(radio).to_be_disabled()
+    page.keyboard.press("Escape")
+    expect(page.locator(DIALOG)).to_be_visible()
+    assert len(requests) == 1
+    requests[0].fulfill(status=503)
+    expect(page.locator(DIALOG)).to_contain_text("未能启用新版")
+    choose_profile(page, "sequential", "primary", "确认启用空档案")
+    expect(page.locator(".home-mode-action")).to_be_visible()
+    before = archive(page)
+
+    click_action(page, "resetAllProgress()")
+    choose_profile(page, "shuffled", "intermediate", "继续重置")
+    expect(page.get_by_role("radio")).to_have_count(0)
+    expect(page.locator(DIALOG)).to_contain_text("新档案将使用乱序学习，从中级开始")
+    with page.expect_request(MAP_ROUTE):
+        name(page, "永久重置").click()
+    expect(page.locator(DIALOG)).to_contain_text("正在重置学习档案")
+    expect(name(page, "永久重置")).to_be_disabled()
+    page.keyboard.press("Escape")
+    expect(page.locator(DIALOG)).to_be_visible()
+    assert len(requests) == 2
+    requests[1].fulfill(status=503)
+    expect(page.locator(DIALOG)).to_contain_text("重置失败，原档案已保留")
+    assert archive(page) == before
+    assert page.evaluate("key => localStorage.getItem(key)", legacy_key) == "2"
+
+
 def failed_mapping(context, url):
     page = context.new_page()
     page.route(MAP_ROUTE, lambda route: route.fulfill(status=404))
@@ -74,6 +224,8 @@ def failed_mapping(context, url):
     ready(page, create=False)
     choose_profile(page, "shuffled", "primary")
     expect(page.get_by_role("status").filter(has_text="未能建档")).to_contain_text("固定乱序")
+    for radio in page.get_by_role("radio").all():
+        expect(radio).to_be_enabled()
     assert page.evaluate("async () => (await withTestRepo(repo => repo.loadActiveProfile())).code") == "NOT_INITIALIZED"
     choose_profile(page, "sequential", "primary")
     expect(page.locator('[data-learning-level="primary"]')).to_be_visible()
@@ -400,7 +552,8 @@ if __name__ == "__main__":
     base, v12 = [url.rstrip("/") + "/" for url in (args.url, args.v12_url)]
     assert all(urlsplit(url).hostname in ("127.0.0.1", "localhost") for url in (base, v12))
     with sync_playwright() as pw, pw.chromium.launch(executable_path=args.chromium) as browser:
-        for case in (creation, failed_mapping, migration, reset_and_backup, shuffled_assessment, visual_and_navigation):
+        for case in (creation, pending_creation, startup_during_mapping, pending_cutover_and_reset, failed_mapping,
+                     migration, reset_and_backup, shuffled_assessment, visual_and_navigation):
             if args.case and case.__name__ not in args.case:
                 continue
             context, errors = isolated(browser, base)
