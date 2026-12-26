@@ -1,6 +1,6 @@
 # DanMeok 架构
 
-V1.1 基线；依据 R0–R6、R6-Patch、V1.1 实施报告及 README 复盘，未重新读取最终源码。具体签名、行号以仓库为准。
+V1.2 发布候选架构，以 R2-Patch 源码为准。
 
 ## 运行与构建
 Vanilla JavaScript + Tailwind CSS + Vite。`index.html` 为入口，`style.css` 为样式，`public/js/` 经典脚本及 `public/data/vocabulary.json` 静态复制。Cloudflare Pages 根目录 `npm run build`，输出 `dist`，main 自动生产部署。无业务后端。普通朗读优先浏览器语音，失败可尝试 Google TTS（文本外发）；听力使用浏览器语音。
@@ -17,7 +17,10 @@ flowchart TD
   BK[备份与旧档界面] --> R
   BK --> L[旧 localStorage 只读与授权清理]
   W[静态词库] --> V
-  W --> UI
+  W --> P[学习路径映射]
+  UI --> P
+  A --> P
+  P --> V
   DB --> H[历史聚合 getLearningDays]
   H --> C[首页 / 总览 / 日历]
 ```
@@ -25,6 +28,7 @@ flowchart TD
 | 路径（public/js 下） | 职责 |
 |---|---|
 | app.js、home.js | 路由、启动、首页、日期刷新 |
+| learning-paths.js | 等级边界、默认路径、当前位置、下一套和顺序取词 |
 | learn.js、wrong.js、bookmarks.js | 学习队列、错题专项、收藏 |
 | quiz.js、listen.js、assessment.js、assessment-rules.js | 测验视图、生命周期、题目规则 |
 | calendar.js、overview.js、wordDetail.js | 历史、筛选、详情及返回上下文 |
@@ -32,12 +36,20 @@ flowchart TD
 | storage/validation.js、database.js、repository.js | 校验、数据库事务、档案读写 |
 | storage/business.js、backup.js、archive-ui.js、legacy.js | 业务提交、备份、旧档及异常交互 |
 
+## 学习路径
+
+`vocabulary.json` 保存原始套装、词条和稳定的词汇 ID。初级底层套号 1–90、中级 91–272，用于固定等级归属。界面按等级起始套号换算显示位置。学习历史、复习、收藏、错题和日历仍由词汇 ID 关联。
+
+`DanMeokLearningPaths` 定义等级边界，通过 `initial()`、`current()`、`next()` 和 `words()` 提供默认路径、位置、推进和词条查询。`app.js`、`home.js`、`learn.js`、`modals.js` 用它生成套装统计、新词队列、重练和末套提示。今日测验经 `assessment-rules.js` 取当前套装，再与跨等级到期词合并。今日会话保存 `scope` 中的原等级和套号供重试使用。
+
+当前 `words()` 将 `sequential` 模式、映射版本 1 的套号解析为原始套装。固定乱序将扩展取词映射、路径与备份校验，以及会话范围的解释，仍沿用原词汇 ID。
+
 ## 持久化模型
-数据库 `danmeok`，物理版本1、逻辑 schemaVersion 4；备份格式 `danmeok-backup` v1。以下为逻辑职责，不是完整字段 schema。
+数据库 `danmeok` 的物理版本为 1，逻辑 `schemaVersion` 为 5，备份格式 `danmeok-backup` 的版本为 2。以下为逻辑职责，不是完整字段 schema。
 
 | Store | 职责 |
 |---|---|
-| meta | schema、generation、提交版本、当前套装及版本 |
+| meta | `schemaVersion`、`generation`、提交版本 `revision`、`pathRevision`、`learningPath`。路径记录 `mode`、`mappingVersion`、当前 `level` 和两级 `positions` |
 | progress | 按稳定词 ID 保存状态、首次学习、复习历史、最近复习、掌握日期及排期 |
 | bookmarks | 每词单分类 |
 | wrongWords | 错题成员关系 |
@@ -49,14 +61,15 @@ flowchart TD
 ## 写入与生命周期
 - repository 提供 initializeProfile、loadActiveProfile、readRecord、commitChanges、replaceProfile 等接口（历史报告名称）。事务完成才宣告成功；记录版本及删除标记防止旧写入复活数据。
 - 正式动作在事务内读取最新记录，校验 generation、版本、会话身份及合法状态转换。档案覆盖产生新 generation；多标签冲突重新读取，不静默覆盖。
+- 路径写入和完整档案快照读取使用同一个 IndexedDB 写事务。事务内按 `generation` 和 `pathRevision` 校验后写入路径，并读取档案及记录版本。读取失败则回滚。提交成功后应用同一快照，视图身份校验防止旧回调抢占新视图。
 - 测验先保存会话再展示，答题提交后反馈；完成时原子提交错题及完成标记，避免重复结算。rulesVersion 2 与 acceptedAnswers 保存拼写判定规则；旧会话兼容性校验，不重新解释已保存成绩。
 - 临时练习队列只在内存；离开视图的异步回调不得覆盖新视图。R6-Patch 在学习重入时等待在途提交。
 - 损坏核心档案保护性只读；异常测验及错题专项会话隔离，正常档案可导出。旧 localStorage 仅由 legacy 模块读取和授权删除，不再正式写入。
 
 ## 备份
-完整 JSON 包含词库身份、进度、历史、收藏、错题、当前套装、可恢复会话和偏好；排除临时队列、草稿及不可恢复会话。校验文件、记录、词库及版本，预览后整体事务替换；预览过期重新确认。旧三/四字段备份支持有限兼容；同时提供 ID 与词文本时必须一致。备份未加密，可能包含拼写答案。
+完整 JSON 包含词库身份、进度、历史、收藏、错题、学习模式、当前等级、两级套装位置、可恢复会话和偏好；排除临时队列、草稿及不可恢复会话。校验文件、记录、词库及版本，预览后整体事务替换；预览过期重新确认。旧三字段、四字段及 V1.1 备份在预览前拒绝。V1.1 正式档案可导出留存，用户明确确认后才以空档案原子替换。备份未加密，可能包含拼写答案。
 
 ## 历史与测试
 getLearningDays 由明确历史日期聚合分类 ID；日历和计数共享来源，不新增事件存储。V1.1 不改变 schema、备份、词库 ID 或复习规则。
 
-测试为 Python + Playwright Chromium，含生产冒烟、存储基础、R1A、R1C2–5、R2–5、R6-Patch，共12套。执行命令以当前 README 和测试入口为准；不把历史通过视为每次提交都已重新执行。
+测试为 Python + Playwright Chromium，含生产冒烟、存储基础、R1A、R1C2–5、R2–5、R6-Patch 和 V1.2 学习路径专项，共 13 套。执行命令以当前 README 和测试入口为准；不把历史通过视为每次提交都已重新执行。
