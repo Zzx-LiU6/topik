@@ -1,6 +1,7 @@
 // Validation for the IndexedDB format. Callers must render user strings as text.
 const DanMeokValidation = (() => {
-  const schemaVersion = 5;
+  const schemaVersion = 6;
+  const previousSchemaVersion = 5;
   const legacySchemaVersion = 4;
   const paths = DanMeokLearningPaths;
   const assessmentRules = DanMeokAssessmentRules;
@@ -31,6 +32,7 @@ const DanMeokValidation = (() => {
     return {
       words: new Set(words.map(word => word.id)),
       assessment: assessmentRules.catalog(words),
+      sourceSets: sets,
       sets: new Set(Object.keys(sets).map(Number))
     };
   }
@@ -44,9 +46,11 @@ const DanMeokValidation = (() => {
     return integer(value) && value > 0 && vocabulary.sets.has(value);
   }
 
-  function validateLearningPath(path, vocabulary) {
-    if (!object(path) || path.mode !== paths.mode || path.mappingVersion !== paths.mappingVersion ||
-        !paths.hasLevel(path.level) || !object(path.positions)) return bad('learningPath');
+  function validateLearningPath(path, vocabulary, schema = schemaVersion) {
+    if (!object(path) || !paths.hasLevel(path.level) || !object(path.positions)) return bad('learningPath');
+    if (!paths.supports(path) || (schema === previousSchemaVersion && path.mode !== paths.mode)) {
+      return bad('learningPath.mode/mappingVersion', 'unsupported');
+    }
     const positions = {};
     for (const level of Object.keys(paths.levels)) {
       const set = path.positions[level];
@@ -83,7 +87,7 @@ const DanMeokValidation = (() => {
     return good(value);
   }
 
-  function validateSession(record, vocabulary, generation, allowCompleted = false, legacyProfile = false) {
+  function validateSession(record, vocabulary, generation, allowCompleted = false, { schema = schemaVersion, path } = {}) {
     if (!object(record)) return bad('session');
     if (!sessionTypes.includes(record.type)) return bad('type');
     if (!token(record.sessionId)) return bad('sessionId');
@@ -109,10 +113,15 @@ const DanMeokValidation = (() => {
       value.status = record.status;
     }
     if (!modes.includes(record.mode)) return bad('mode');
-    if (record.mode === 'today' && !legacyProfile) {
+    if (record.mode === 'today' && schema !== legacySchemaVersion) {
       const scope = record.scope;
       if (!object(scope) || !paths.contains(scope.level, scope.set, vocabulary.sets)) return bad('scope');
-      value.scope = { level: scope.level, set: scope.set };
+      if (schema === previousSchemaVersion) {
+        value.scope = { level: scope.level, set: scope.set };
+      } else {
+        if (!paths.supports(scope) || (path && !paths.sameMapping(scope, path))) return bad('scope.mapping');
+        value.scope = { mode: scope.mode, mappingVersion: scope.mappingVersion, level: scope.level, set: scope.set };
+      }
     }
     if (!integer(record.score) || record.score > record.index) return bad('score');
     const legacy = !own(record, 'rulesVersion');
@@ -220,13 +229,18 @@ const DanMeokValidation = (() => {
     return store === 'sessions' ? record.type : record.wordId;
   }
 
-  function validateProfile(data, vocabulary, generation) {
+  function upgradeSession(record) {
+    return record.mode === 'today' ?
+      { ...record, scope: { ...record.scope, mode: paths.mode, mappingVersion: paths.mappingVersion } } : record;
+  }
+
+  function validateProfile(data, vocabulary, generation, schema = schemaVersion) {
     if (!object(data)) return bad('profile');
     if (!integer(data.schemaVersion)) return bad('schemaVersion');
-    if (data.schemaVersion !== schemaVersion) return bad('schemaVersion', 'unsupported');
-    const path = validateLearningPath(data.learningPath, vocabulary);
+    if (data.schemaVersion !== schema) return bad('schemaVersion', 'unsupported');
+    const path = validateLearningPath(data.learningPath, vocabulary, schema);
     if (!usable(path)) return path;
-    const value = { schemaVersion, learningPath: path.value };
+    const value = { schemaVersion: schema, learningPath: path.value };
     let normalized = false;
     for (const store of stores) {
       const records = store === 'preferences' ? [data.preferences] : data[store];
@@ -234,7 +248,9 @@ const DanMeokValidation = (() => {
       const results = [];
       const seen = new Set();
       for (const [i, record] of records.entries()) {
-        const check = validateRecord(store, record, vocabulary, generation);
+        const check = store === 'sessions' ?
+          validateSession(record, vocabulary, generation, false, { schema, path: path.value }) :
+          validateRecord(store, record, vocabulary, generation);
         if (!usable(check)) return bad(`${store}[${i}].${check.path}`, check.status);
         const key = keyFor(store, check.value);
         if (seen.has(key)) return bad(`${store}[${i}]`);
@@ -248,7 +264,7 @@ const DanMeokValidation = (() => {
   }
 
   return Object.freeze({
-    schemaVersion, legacySchemaVersion, stores, sessionTypes, assessmentTypes, isDate, vocabularyIndex, object, integer, token,
-    usable, setNumber, wordId, keyFor, validateLearningPath, validateRecord, validateSession, validateProfile, resumableWrongReview
+    schemaVersion, previousSchemaVersion, legacySchemaVersion, stores, sessionTypes, assessmentTypes, isDate, vocabularyIndex, object, integer, token,
+    usable, setNumber, wordId, keyFor, validateLearningPath, validateRecord, validateSession, validateProfile, upgradeSession, resumableWrongReview
   });
 })();

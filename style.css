@@ -40,6 +40,11 @@ body {
     position: absolute;
     inset: -10px 0;
   }
+
+  /* Keep the header and archive-row hit areas separated by the 16px gap. */
+  .home-mode-action::before {
+    inset-block: -14px -6px;
+  }
 }
 
 /* 文本选中色 */

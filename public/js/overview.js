@@ -196,7 +196,7 @@ async function renderOverviewView() {
                                 status === 'review' ? 'bg-amber-50 border-amber-200' : 'bg-cream-50 border-cream-300';
             return `
               <button type="button" class="min-w-0 break-words p-3 rounded-xl ${statusClass} border text-left cursor-pointer hover:shadow-md transition-all"
-                   onclick="startLearnWord('${w.id}')">
+                   data-overview-word-id="${w.id}" onclick="startLearnWord('${w.id}')">
                 <span class="flex justify-between items-start mb-1">
                   <span class="font-medium text-coffee-600 text-sm">${w.korean}</span>
                   ${bookmarkedIds.has(w.id) ? '<span class="text-yellow-500 text-xs">⭐</span>' : ''}

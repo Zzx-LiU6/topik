@@ -29,7 +29,7 @@ const businessStorage = (() => {
     return { wordId: record.wordId, word: words.get(record.wordId).korean, category: record.category };
   }
 
-  async function open(confirmed = false) {
+  async function open(confirmed = false, path) {
     if (!repository) {
       const opened = await DanMeokDatabase.open();
       if (!opened.ok) return opened;
@@ -37,6 +37,11 @@ const businessStorage = (() => {
       repository = DanMeokRepository.create(opened.value, DanMeokValidation.vocabularyIndex(allVocabularySets));
     }
     let loaded = await repository.loadActiveProfile();
+    if (loaded.code === 'UPGRADE_REQUIRED') {
+      const upgraded = await repository.upgradeProfile();
+      if (!upgraded.ok) return upgraded;
+      loaded = await repository.loadActiveProfile();
+    }
     if (loaded.code === 'NOT_INITIALIZED') {
       // An existing profile, including a reset profile, bypasses legacy detection.
       if (!confirmed) {
@@ -45,24 +50,36 @@ const businessStorage = (() => {
           return { ok: false, code: 'CUTOVER_REQUIRED', legacy };
         }
       }
-      const initialized = await repository.initializeProfile();
-      if (!initialized.ok && initialized.code !== 'CONFLICT') return initialized;
+      if (!path) return { ok: false, code: 'CREATE_PROFILE' };
+      const mapping = await DanMeokLearningPaths.ensureMap(allVocabularySets, path, true);
+      if (!mapping.ok) return mapping;
+      const initialized = await repository.initializeProfile(undefined, path);
+      if (!initialized.ok && !['CONFLICT', 'UPGRADE_REQUIRED'].includes(initialized.code)) return initialized;
+      if (initialized.code === 'UPGRADE_REQUIRED') return open();
       loaded = await repository.loadActiveProfile();
     }
+    loaded = await checkActiveMapping(loaded);
     if (loaded.ok) applySnapshot(loaded.value);
     return loaded;
+  }
+
+  async function checkActiveMapping(result) {
+    if (!result.ok) return result;
+    const mapping = await DanMeokLearningPaths.ensureMap(allVocabularySets, result.value.meta.learningPath);
+    return mapping.ok ? result : mapping;
   }
 
   function protectAfterStorageFailure(result, fullRead = false) {
     const fatal = ['STORAGE_UNAVAILABLE', 'NOT_INITIALIZED', 'LEGACY_PROFILE', 'UNSUPPORTED_VERSION', 'UPGRADE_BLOCKED'];
     if (fullRead) fatal.push('INVALID_DATA', 'UNKNOWN_WORD');
-    if (!result.ok && !storageRestriction && fatal.includes(result.code)) archiveUI.restrictStorage(result);
+    if (!result.ok && !storageRestriction &&
+        (fatal.includes(result.code) || result.code?.startsWith('MAP_'))) archiveUI.restrictStorage(result);
     return result;
   }
 
   async function readProfile() {
     return protectAfterStorageFailure(repository ?
-      await repository.loadActiveProfile() : { ok: false, code: 'STORAGE_UNAVAILABLE' }, true);
+      await checkActiveMapping(await repository.loadActiveProfile()) : { ok: false, code: 'STORAGE_UNAVAILABLE' }, true);
   }
 
   async function readAssessment(type) {
@@ -105,17 +122,19 @@ const businessStorage = (() => {
     });
   }
 
-  function emptyProfile(preferences = { darkMode: false }) {
-    return { schemaVersion: DanMeokValidation.schemaVersion, learningPath: DanMeokLearningPaths.initial(),
+  function emptyProfile(preferences = { darkMode: false }, learningPath = DanMeokLearningPaths.initial()) {
+    return { schemaVersion: DanMeokValidation.schemaVersion, learningPath,
       progress: [], bookmarks: [], wrongWords: [], sessions: [], preferences };
   }
 
   async function replaceProfile(expected, candidate, legacy = false) {
     if (!repository || busy || (legacy ? storageRestriction?.result.code !== 'LEGACY_PROFILE' : storageRestriction)) return { ok: false, code: 'BUSY' };
     return whileWriting(async () => {
+      const mapping = await DanMeokLearningPaths.ensureMap(allVocabularySets, candidate.learningPath, true);
+      if (!mapping.ok) return mapping;
       const result = await repository.replaceProfile(expected, candidate, legacy);
       if (!result.ok) return handleWriteFailure(result);
-      const latest = await repository.loadActiveProfile();
+      const latest = await checkActiveMapping(await repository.loadActiveProfile());
       if (latest.ok) applySnapshot(latest.value);
       return { ...result, refreshed: latest.ok, refreshError: latest.code };
     });
@@ -207,7 +226,7 @@ const businessStorage = (() => {
   return Object.freeze({
     open, readProfile, readAssessment, replaceProfile, emptyProfile, target, commit, commitAssessment,
     readLegacyProfile: () => repository.loadActiveProfile(true),
-    replaceLegacyProfile: expected => replaceProfile(expected, emptyProfile(), true),
+    replaceLegacyProfile: (expected, path) => replaceProfile(expected, emptyProfile(undefined, path), true),
     get busy() { return busy; },
     get generation() { return meta?.generation; },
     get pathRevision() { return meta?.pathRevision; },

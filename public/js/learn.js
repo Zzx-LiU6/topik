@@ -428,6 +428,7 @@ async function startLearnWord(wordId) {
     const origin = state.currentView === 'calendar' ?
         { date: state.selectedDate, category: state.calendarCategory, wordId } : null;
     state.calendarDetailOrigin = origin;
+    state.overviewDetailWord = state.currentView === 'overview' ? wordId : null;
     state.currentView = 'wordDetail';
     state.targetWord = word;
     await renderCurrentView();

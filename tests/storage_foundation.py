@@ -14,7 +14,7 @@ async suffix => {
     nextReviewDate: '2025-01-02', reviewCount: history.length, reviewHistory: history
   });
   window.emptyProfile = () => ({
-    schemaVersion: 5, learningPath: DanMeokLearningPaths.initial(), progress: [], bookmarks: [], wrongWords: [],
+    schemaVersion: 6, learningPath: DanMeokLearningPaths.initial(), progress: [], bookmarks: [], wrongWords: [],
     sessions: [], preferences: {darkMode: false}
   });
   window.put = (store, key, value, expectedRevision = null, expectedSessionId = null) =>

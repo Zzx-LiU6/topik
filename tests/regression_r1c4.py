@@ -330,7 +330,7 @@ def invalid_snapshots(context, url):
     page.evaluate(inject, {"key": "unknown-slot", "value": valid})
     page.evaluate(inject, {"key": "spell", "value": {
         "type": "spell", "status": "active", "sessionId": "bad-spell", "generation": valid["generation"],
-        "index": 1, "mode": "today", "scope": {"level": "primary", "set": 1}, "score": 1, "wordIds": ["set1-1", "set1-2"], "results": [],
+        "index": 1, "mode": "today", "scope": {"mode": "sequential", "mappingVersion": 1, "level": "primary", "set": 1}, "score": 1, "wordIds": ["set1-1", "set1-2"], "results": [],
     }})
     page.reload()
     ready(page)
@@ -480,7 +480,7 @@ def concurrent_and_generation(context, url):
 
     # Old archives are rejected. A valid V1.2 backup without sessions ends the active sessions.
     upload(holder, dict(wordProgress={}, currentSet=1, bookmarkedWords=[]))
-    expect(holder.locator(DIALOG)).to_contain_text("与 V1.2 不兼容")
+    expect(holder.locator(DIALOG)).to_contain_text("与 V1.3 不兼容")
     name(holder, "关闭").click()
     assert active_quizzes(holder)
     upload(holder, dict(data, profile=dict(data["profile"], sessions=[])))

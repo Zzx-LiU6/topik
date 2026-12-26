@@ -122,7 +122,7 @@ def roundtrip(context, url):
     before = archive(source)
     data = export(source)
     assert archive(source) == before
-    assert data["format"] == FORMAT and data["version"] == 2
+    assert data["format"] == FORMAT and data["version"] == 3
     assert data["vocabulary"]["words"] == 5426 and data["vocabulary"]["sets"] == 272
     assert data["profile"] == strip_tokens(before["profile"])
     assert "generation" not in json.dumps(data) and "sessionId" not in json.dumps(data)
@@ -198,7 +198,7 @@ def import_validation(context, url):
         (dict(valid, profile=dict(profile, sessions=[invalid_session])), "不合法"),
         (dict(valid, profile=dict(profile, wrongWords=[])), "错题成员或掌握状态不一致"),
         (dict(valid, profile=dict(profile, schemaVersion=99)), "逻辑档案版本"),
-        (dict(wordProgress={}, currentSet=1, bookmarkedWords=["set999-999"]), "与 V1.2 不兼容"),
+        (dict(wordProgress={}, currentSet=1, bookmarkedWords=["set999-999"]), "与 V1.3 不兼容"),
         ('{"wordProgress":{"set1-1":{},"set1-\u0031":{}},"currentSet":1,"bookmarkedWords":[]}', "重复"),
     ]
     for data, message in broken:
@@ -223,7 +223,7 @@ def import_validation(context, url):
     ])
     for old in (legacy, dict(legacy, wrongWords=["가게"]), dict(valid, version=1)):
         upload(page, old)
-        expect(page.locator(DIALOG)).to_contain_text("与 V1.2 不兼容")
+        expect(page.locator(DIALOG)).to_contain_text("与 V1.3 不兼容")
         expect(name(page, "确认覆盖并导入")).to_have_count(0)
         name(page, "关闭").click()
         assert archive(page) == before
@@ -344,7 +344,7 @@ def reset(context, url):
     expect(page.get_by_text("已永久重置学习档案，主题偏好已保留。", exact=True)).to_be_visible()
     after = archive(page)
     assert after["meta"]["generation"] != before["meta"]["generation"]
-    assert after["profile"] == dict(schemaVersion=5, learningPath=learning_path(), progress=[], bookmarks=[], wrongWords=[],
+    assert after["profile"] == dict(schemaVersion=6, learningPath=learning_path(), progress=[], bookmarks=[], wrongWords=[],
                                     sessions=[], preferences={"darkMode": True})
     page.reload()
     ready(page)

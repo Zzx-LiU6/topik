@@ -24,6 +24,7 @@ let state = {
   selectedDate: null,
   calendarCategory: 'new',
   calendarDetailOrigin: null,
+  overviewDetailWord: null,
   darkMode: false
 };
 
@@ -310,8 +311,46 @@ async function commitLearningPathChange(pathChange) {
   }
 }
 
-// ========== 视图渲染 ==========
+const homeDestinations = new Set(['overview', 'bookmarks', 'wrong', 'calendar']);
+const listScroll = {};
+let renderedView;
+
+function keepInViewport(element) {
+  const { top, bottom } = element.getBoundingClientRect();
+  if (top >= window.innerHeight || bottom <= 0) {
+    element.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+  }
+}
+
 async function renderCurrentView() {
+  const view = state.currentView;
+  const previous = renderedView;
+  renderedView = view;
+  let scroll;
+  if (previous !== view) {
+    if (previous === 'home' || (view === 'wordDetail' && homeDestinations.has(previous))) {
+      listScroll[previous] = window.scrollY;
+    }
+    if (view === 'home' || (previous === 'wordDetail' && homeDestinations.has(view))) {
+      scroll = listScroll[view] ?? 0;
+    } else if (view === 'wordDetail' || (previous === 'home' && homeDestinations.has(view))) {
+      scroll = 0;
+    }
+  }
+  const revision = viewRevision + 1;
+  await renderViewContent();
+  if (revision !== viewRevision || state.currentView !== view) return;
+  if (scroll !== undefined) window.scrollTo({ top: scroll, behavior: 'instant' });
+  if (previous === 'wordDetail' && view === 'overview' && state.overviewDetailWord) {
+    const word = elements.app.querySelector(`[data-overview-word-id="${CSS.escape(state.overviewDetailWord)}"]`);
+    word?.focus({ preventScroll: true });
+    if (word) keepInViewport(word);
+    state.overviewDetailWord = null;
+  }
+}
+
+// ========== 视图渲染 ==========
+async function renderViewContent() {
   const previousViewRevision = viewRevision;
   viewRevision++;
   voicePlayback.stop();
@@ -408,13 +447,16 @@ function goHome() {
 }
   
 function goToOverview() {
+  if (state.currentView !== 'wordDetail' || !state.overviewDetailWord) {
+    state.overviewDetailWord = null;
+    state.selectedFilter = 'all';
+    state.searchKeyword = '';
+  }
   state.currentView = 'overview';
-  state.selectedFilter = 'all';
-  state.searchKeyword = '';  //【修改】清空搜索词
   state.targetWord = null;
-  renderCurrentView();
+  return renderCurrentView();
 }
-  
+
 function goToBookmarks() {
   if (!getBookmarkedWords().length) {
     goHome();

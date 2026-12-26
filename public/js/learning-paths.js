@@ -8,8 +8,24 @@ const DanMeokLearningPaths = (() => {
   const mappingVersion = 1;
   const hasLevel = level => typeof level === 'string' && Object.hasOwn(levels, level);
 
-  function initial() {
-    return { mode, mappingVersion, level: 'primary', positions: { primary: 1, intermediate: 91 } };
+  const shuffledSha256 = '9829a1204b61f26bfec47ca72413e8d206876f9c507bd1bccc1e6ae2a7126849';
+  const modes = Object.freeze({ sequential: '顺序学习', shuffled: '乱序学习' });
+
+  function initial(selectedMode = mode, level = 'primary') {
+    return { mode: selectedMode, mappingVersion, level, positions: { primary: 1, intermediate: 91 } };
+  }
+
+  function supports(path) {
+    return typeof path?.mode === 'string' && Object.hasOwn(modes, path.mode) && path.mappingVersion === mappingVersion;
+  }
+
+  function sameMapping(a, b) {
+    return !!a && !!b && a.mode === b.mode && a.mappingVersion === b.mappingVersion;
+  }
+
+  function identity(path) {
+    return { mode: path.mode, mappingVersion: path.mappingVersion,
+      ...(path.mode === 'shuffled' ? { sha256: shuffledSha256 } : {}) };
   }
 
   function contains(level, set, keys) {
@@ -87,14 +103,14 @@ const DanMeokLearningPaths = (() => {
     try {
       response = await fetch('./data/learning-maps/shuffled-v1.json');
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      raw = await response.text();
+      raw = await response.arrayBuffer();
     } catch (error) {
       throw pathError('MAP_LOAD_FAILED', `无法加载固定乱序映射（${error.message}）。`);
     }
 
     let document;
     try {
-      document = JSON.parse(raw);
+      document = JSON.parse(new TextDecoder().decode(raw));
     } catch {
       throw pathError('MAP_INVALID_JSON', '固定乱序映射不是有效的 JSON。');
     }
@@ -111,14 +127,20 @@ const DanMeokLearningPaths = (() => {
     if (hash !== document.sourceSha256) {
       throw pathError('MAP_SOURCE_MISMATCH', '固定乱序映射与当前原始词库不一致。');
     }
-    return resolveShuffledSets(sets, document.levels);
+    const resolved = resolveShuffledSets(sets, document.levels);
+    const mappingDigest = await crypto.subtle.digest('SHA-256', raw);
+    const mappingHash = Array.from(new Uint8Array(mappingDigest), byte => byte.toString(16).padStart(2, '0')).join('');
+    if (mappingHash !== shuffledSha256) {
+      throw pathError('MAP_IDENTITY_MISMATCH', '固定乱序映射的完整性标识不匹配。');
+    }
+    return resolved;
   }
 
-  function loadShuffledMap(sets, sourceBytes) {
+  function loadShuffledMap(sets, sourceBytes, retry = false) {
     let entry = shuffledMaps.get(sets);
-    if (!entry) {
-      entry = {};
-      entry.ready = fetchShuffledSets(sets, sourceBytes).then(resolved => {
+    if (!entry || (retry && entry.error)) {
+      entry = { sourceBytes: sourceBytes ?? entry?.sourceBytes };
+      entry.ready = fetchShuffledSets(sets, entry.sourceBytes).then(resolved => {
         entry.sets = resolved;
         return { ok: true };
       }, error => {
@@ -128,6 +150,20 @@ const DanMeokLearningPaths = (() => {
       shuffledMaps.set(sets, entry);
     }
     return entry.ready;
+  }
+
+  function mapStatus(sets, path) {
+    if (!supports(path)) return { ok: false, code: 'MAP_UNSUPPORTED_VERSION', message: '学习模式或映射版本不受支持。' };
+    if (path.mode === mode) return { ok: true };
+    const entry = shuffledMaps.get(sets);
+    if (entry?.error) return { ok: false, code: entry.error.code, message: entry.error.message };
+    return entry?.sets ? { ok: true } :
+      { ok: false, code: 'MAP_NOT_READY', message: '固定乱序映射尚未加载。' };
+  }
+
+  async function ensureMap(sets, path, retry = false) {
+    if (!supports(path) || path.mode === mode) return mapStatus(sets, path);
+    return loadShuffledMap(sets, undefined, retry);
   }
 
   function words(sets, path, set) {
@@ -145,5 +181,5 @@ const DanMeokLearningPaths = (() => {
     return group;
   }
 
-  return Object.freeze({ levels, mode, mappingVersion, initial, hasLevel, contains, current, next, words, loadShuffledMap });
+  return Object.freeze({ levels, mode, mappingVersion, initial, hasLevel, contains, current, next, words, loadShuffledMap, modes, supports, sameMapping, identity, mapStatus, ensureMap });
 })();

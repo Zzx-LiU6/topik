@@ -30,8 +30,13 @@ def click_action(page, action):
     page.locator(f'[onclick="{action}"]').click()
 
 
-def ready(page):
+def ready(page, create=True):
     expect(page.locator("#loading")).to_be_hidden()
+    if create:
+        confirm = page.get_by_role("button", name="确认建档", exact=True)
+        if confirm.is_visible():
+            confirm.click()
+            expect(confirm).to_have_count(0)
     assert page.evaluate("vocabularyLoaded")
     assert page.evaluate("sortedSetKeys.length") == 272
     assert page.evaluate("Object.values(allVocabularySets).flat().length") == 5426
@@ -56,7 +61,7 @@ def profile_operation(page, fixture=None):
         const active = await repository.loadActiveProfile();
         if (!active.ok || fixture === null) return active;
         return repository.replaceProfile(active.value.meta, {
-          schemaVersion: 5, learningPath: DanMeokLearningPaths.initial(), progress: [], bookmarks: [], wrongWords: [], sessions: [],
+          schemaVersion: 6, learningPath: DanMeokLearningPaths.initial(), progress: [], bookmarks: [], wrongWords: [], sessions: [],
           preferences: {darkMode:false}, ...fixture
         });
       } finally { opened.value.close(); }

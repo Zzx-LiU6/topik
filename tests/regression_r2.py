@@ -37,7 +37,8 @@ def generation_matrix(context, url):
           require(questions.length===batch.length,'missed target ' + mode);
           const batchIds = new Set(batch.map(word=>word.id));
           const snapshot = {type,sessionId:'s',generation:'g',index:0,score:0,mode,
-            rulesVersion:rules.version,questions};
+            rulesVersion:rules.version,questions,
+            ...(mode === 'today' ? {scope:{mode:'sequential',mappingVersion:1,level:'primary',set:1}} : {})};
           require(DanMeokValidation.usable(DanMeokValidation.validateSession(snapshot,vocabulary)),
             'generated snapshot rejected');
           for (const q of questions) {
@@ -289,7 +290,7 @@ def legacy_compatibility(context, url):
     page.reload()
     ready(page)
     profile = archive(page)["profile"]
-    core = dict(status="active", mode="today", scope=dict(level="primary", set=1), index=1, score=1)
+    core = dict(status="active", mode="today", scope=dict(mode="sequential", mappingVersion=1, level="primary", set=1), index=1, score=1)
     meanings = [w["meaning"] for w in WORDS["1"][:5]]
     first = dict(wordId="set1-1", options=meanings[:4], correctIndex=0, userChoice=0, isCorrect=True)
     following = dict(wordId="set1-2", options=meanings[1:], correctIndex=0, userChoice=None, isCorrect=None)

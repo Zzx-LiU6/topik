@@ -218,7 +218,7 @@ def assessments_and_backup(context, url):
         start(page, kind, 2)
         original = session(page, kind)
         assert set(ids(original)) == eligible
-        assert original["scope"] == {"level": "intermediate", "set": 91}
+        assert original["scope"] == {"mode": "sequential", "mappingVersion": 1, "level": "intermediate", "set": 91}
         answer(page, kind, True)
         committed(page, kind, 1, 2)
         saved = session(page, kind)
@@ -239,17 +239,17 @@ def assessments_and_backup(context, url):
         home(page)
     # Preserve both cursors, all shared data and live today scopes on a V2 round trip.
     backup = export(page)
-    assert backup["version"] == 2 and backup["profile"]["schemaVersion"] == 5
+    assert backup["version"] == 3 and backup["profile"]["schemaVersion"] == 6
     assert backup["profile"]["learningPath"] == learning_path(2)
     assert {s["type"] for s in backup["profile"]["sessions"]} == set(TYPES)
-    expected_scope = {"level": "intermediate", "set": 91}
+    expected_scope = {"mode": "sequential", "mappingVersion": 1, "level": "intermediate", "set": 91}
     assert all(s["scope"] == expected_scope for s in backup["profile"]["sessions"])
     before = archive(page)
     for old in ({"wordProgress": {}, "currentSet": 1, "bookmarkedWords": []},
                 {"wordProgress": {}, "currentSet": 1, "bookmarkedWords": [], "wrongWords": []},
                 {**backup, "version": 1}):
         upload(page, old)
-        expect(page.locator(DIALOG)).to_contain_text("与 V1.2 不兼容")
+        expect(page.locator(DIALOG)).to_contain_text("与 V1.3 不兼容")
         expect(name(page, "确认覆盖并导入")).to_have_count(0)
         name(page, "关闭").click()
         assert archive(page) == before
@@ -257,7 +257,8 @@ def assessments_and_backup(context, url):
                   {"positions": {"primary": 91, "intermediate": 90}}):
         broken = {**backup["profile"], "learningPath": {**backup["profile"]["learningPath"], **patch}}
         upload(page, {**backup, "profile": broken})
-        expect(page.locator(DIALOG)).to_contain_text("备份数据不合法")
+        expected = "学习模式或映射版本不受支持" if {"mode", "mappingVersion"} & patch.keys() else "备份数据不合法"
+        expect(page.locator(DIALOG)).to_contain_text(expected)
         name(page, "关闭").click()
         assert archive(page) == before
 

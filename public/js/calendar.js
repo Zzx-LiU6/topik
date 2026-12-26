@@ -50,11 +50,14 @@ function selectCalendarCategory(category) {
 async function renderCalendarAndFocus(selector) {
   const date = state.selectedDate;
   const category = state.calendarCategory;
+  const previous = renderedView;
   await renderCurrentView();
   if (state.currentView === 'calendar' && state.selectedDate === date && state.calendarCategory === category) {
     const target = elements.app.querySelector(selector);
-    if (target && !target.disabled) target.focus();
-    else elements.app.querySelector(selectedCalendarDay)?.focus({ preventScroll: true });
+    if (target && !target.disabled) {
+      target.focus({ preventScroll: previous !== 'calendar' });
+      if (previous === 'wordDetail') keepInViewport(target);
+    } else elements.app.querySelector(selectedCalendarDay)?.focus({ preventScroll: true });
   }
 }
 

@@ -75,9 +75,16 @@ function renderHomeView() {
         <div class="row-start-2 text-center md:col-start-2 md:row-start-1">
           <h1 class="text-2xl md:text-3xl font-medium text-coffee-600 mb-2">🍽️ 단어 먹방</h1>
           <p class="text-sm text-coffee-400">一口气吃掉 TOPIK 5426 词</p>
-          <button onclick="toggleDarkMode()" class="mt-2 text-xs px-3 py-1 rounded-full bg-cream-200 hover:bg-cream-300 text-coffee-500 transition">
-            ${state.darkMode ? '☀️ 日间模式' : '🌙 夜间模式'}
-          </button>
+          <div class="mt-2 flex justify-center gap-2">
+            <button onclick="toggleDarkMode()" class="text-xs px-3 py-1 rounded-full bg-cream-200 hover:bg-cream-300 text-coffee-500 transition">
+              ${state.darkMode ? '☀️ 日间模式' : '🌙 夜间模式'}
+            </button>
+            <button type="button" onclick="archiveUI.manageMode()" aria-haspopup="dialog"
+                    class="home-archive-action home-mode-action text-xs px-3 py-1 rounded-full bg-cream-200 hover:bg-cream-300 text-coffee-500 transition">
+              <span aria-hidden="true">${path.mode === 'shuffled' ? '🔀' : '📚'}</span>
+              ${DanMeokLearningPaths.modes[path.mode]} <span aria-hidden="true">▾</span>
+            </button>
+          </div>
         </div>
 
         <div role="group" aria-label="新词学习等级" class="row-start-1 self-start justify-self-end flex flex-wrap justify-end gap-1.5 md:col-start-3 md:gap-2">

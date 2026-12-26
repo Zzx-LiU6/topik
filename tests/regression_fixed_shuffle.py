@@ -36,9 +36,9 @@ def fixed_paths_and_assessment(context, url):
       const require = (condition, detail) => { if (!condition) throw Error(detail); };
       const shuffled = { ...sequential, mode: 'shuffled' };
 
-      require(!DanMeokValidation.usable(DanMeokValidation.validateLearningPath(
+      require(DanMeokValidation.usable(DanMeokValidation.validateLearningPath(
         shuffled, DanMeokValidation.vocabularyIndex(sets)
-      )), 'R1A must keep shuffled out of formal archives');
+      )), 'V1.3 path validates');
       for (const [level, groups] of Object.entries(mapping.levels)) {
         const { first, last } = paths.levels[level];
         const path = { ...shuffled, level, positions: { primary: 1, intermediate: 91 } };
@@ -128,6 +128,8 @@ def invalid_maps(context, url):
             ("levels", "primary", "1", 0), MAP["levels"]["intermediate"]["91"][0])}),
         ("omitted ID and short set", "MAP_INVALID_MEMBERS", {"json": wrong_value(("levels", "primary", "1"), group[1:])}),
         ("missing set number", "MAP_INVALID_MEMBERS", {"json": missing_set}),
+        ("different valid permutation", "MAP_IDENTITY_MISMATCH", {"json": wrong_value(
+            ("levels", "primary", "1"), list(reversed(group)))}),
     )
     for label, code, response in cases:
         page.route(MAP_ROUTE, lambda route: route.abort() if response is None else route.fulfill(**response))

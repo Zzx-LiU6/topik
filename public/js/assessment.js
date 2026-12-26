@@ -126,10 +126,15 @@ const assessment = (() => {
     const { meta, profile, revisions } = snapshot.value;
     const progress = Object.fromEntries(profile.progress.map(record => [record.wordId, record]));
     const scope = mode === 'today' ? retryScope ?? {
+      mode: meta.learningPath.mode, mappingVersion: meta.learningPath.mappingVersion,
       level: meta.learningPath.level, set: DanMeokLearningPaths.current(meta.learningPath)
     } : undefined;
+    if (scope && !DanMeokLearningPaths.sameMapping(scope, meta.learningPath)) {
+      failure({ code: 'STALE_SESSION' });
+      return;
+    }
     const { targets, inScope } = rules.wordPools(
-      allVocabularySets, mode, progress, scope?.set, getToday(), meta.learningPath
+      allVocabularySets, mode, progress, scope?.set, getToday(), scope ?? meta.learningPath
     );
     if (!targets.length) {
       showToast('当前范围没有可测验的词汇。');

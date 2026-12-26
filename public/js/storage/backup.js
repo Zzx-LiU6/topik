@@ -1,6 +1,6 @@
 const DanMeokBackup = (() => {
   const format = 'danmeok-backup';
-  const version = 2;
+  const version = 3;
   const maxBytes = 32 * 1024 * 1024;
   // One million reviews already exceeds 2,700 years at one review per day.
   const maxImportedReviewCount = 1_000_000;
@@ -22,7 +22,8 @@ const DanMeokBackup = (() => {
       return active ? [active] : [];
     });
     return { format, version: profile.schemaVersion === validation.legacySchemaVersion ? 1 : version,
-      vocabulary, profile: { ...profile, sessions } };
+      vocabulary, ...(profile.learningPath ? { mapping: DanMeokLearningPaths.identity(profile.learningPath) } : {}),
+      profile: { ...profile, sessions } };
   }
 
   function wrongReviewIds(profile) {
@@ -59,9 +60,10 @@ const DanMeokBackup = (() => {
   function decode(text, vocabulary, sets) {
     const data = parseJson(text);
     if (!validation.object(data)) throw new Error('备份必须是一个 JSON 对象。');
-    if (data.format !== format || data.version !== version) {
-      throw new Error('此备份格式或版本与 V1.2 不兼容。旧版备份仅供留存。');
+    if (data.format !== format || ![2, version].includes(data.version)) {
+      throw new Error('此备份格式或版本与 V1.3 不兼容。更早的备份仅供留存。');
     }
+    const schema = data.version === 2 ? validation.previousSchemaVersion : validation.schemaVersion;
     const index = validation.vocabularyIndex(sets);
     if (!validation.object(data.vocabulary) || data.vocabulary.version !== vocabulary.version ||
         data.vocabulary.words !== vocabulary.words || data.vocabulary.sets !== vocabulary.sets) {
@@ -80,7 +82,7 @@ const DanMeokBackup = (() => {
       // Only used to run the shared validator. replaceProfile assigns new identities.
       const record = { ...session, generation: 'backup', sessionId: 'backup-' + i };
       if (validation.assessmentTypes.includes(session.type) && !Object.hasOwn(session, 'rulesVersion') &&
-          validation.validateSession(record, index).status === 'incompatible') {
+          validation.validateSession(record, index, undefined, false, { schema }).status === 'incompatible') {
         incompatibleAssessments.push(session.type);
         return [];
       }
@@ -93,8 +95,11 @@ const DanMeokBackup = (() => {
         throw new Error('备份记录缺失、结构无效或数量超出词库。');
       }
     }
-    const result = validation.validateProfile(candidate, index);
+    const result = validation.validateProfile(candidate, index, undefined, schema);
     if (!validation.usable(result)) {
+      if (result.path === 'learningPath.mode/mappingVersion') {
+        throw new Error('备份的学习模式或映射版本不受支持。');
+      }
       const labels = { invalid: '备份数据不合法', unsupported: '不支持此逻辑档案版本',
         unlinked: '备份含未知或无法关联的词汇', incompatible: '备份含不支持的测验规则版本' };
       throw new Error(`${labels[result.status]}（${result.path}）。`);
@@ -109,7 +114,17 @@ const DanMeokBackup = (() => {
         throw new Error('备份中的错题专项与错题成员或掌握状态不一致。');
       }
     }
-    return { profile: result.value, incompatibleAssessments };
+    const profile = result.value;
+    if (data.version === 2) {
+      return { profile: { ...profile, schemaVersion: validation.schemaVersion,
+        sessions: profile.sessions.map(validation.upgradeSession) }, incompatibleAssessments, sourceVersion: 2 };
+    }
+    const identity = DanMeokLearningPaths.identity(profile.learningPath);
+    if (!validation.object(data.mapping) || Object.keys(data.mapping).length !== Object.keys(identity).length ||
+        Object.entries(identity).some(([key, value]) => data.mapping[key] !== value)) {
+      throw new Error('备份的学习模式、映射版本或完整性标识不匹配。');
+    }
+    return { profile, incompatibleAssessments, sourceVersion: version };
   }
 
   function download(data, filename, limit = Infinity) {

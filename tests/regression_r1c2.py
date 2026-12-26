@@ -84,7 +84,7 @@ def replace(page, **fixture):
     result = page.evaluate("""fixture => withTestRepo(async repo => {
       const current = (await repo.loadActiveProfile()).value;
       return repo.replaceProfile(current.meta, {
-        schemaVersion: 5, learningPath: DanMeokLearningPaths.initial(), progress: [], bookmarks: [], wrongWords: [], sessions: [],
+        schemaVersion: 6, learningPath: DanMeokLearningPaths.initial(), progress: [], bookmarks: [], wrongWords: [], sessions: [],
         preferences: {darkMode:false}, ...fixture
       });
     })""", fixture)
