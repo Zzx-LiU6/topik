@@ -101,39 +101,43 @@ const DanMeokRepository = (() => {
           }
           throw fail('NOT_INITIALIZED');
         }
-        const profile = { schemaVersion: meta.schemaVersion,
-          ...(legacy ? { currentSet: meta.currentSet } : { learningPath: meta.learningPath }) };
-        const revisions = {};
-        const invalidSessions = [];
-        for (const store of v.stores) {
-          const rows = await request(tx.objectStore(store).getAll());
-          const records = [];
-          revisions[store] = Object.create(null);
-          for (const row of rows) {
-            // A damaged or unrecognized session slot must not block other
-            // learning data. Leave it intact until a deliberate restart/reset.
-            if (store === 'sessions') {
-              if (!v.sessionTypes.includes(row.key)) continue;
-              const session = sessionRow(row, row.key, meta);
-              if (session.invalid) {
-                invalidSessions.push(row.key);
-                continue;
-              }
-              if (session.value?.status === 'completed') continue;
-              revisions[store][row.key] = session.revision;
-              if (session.value) records.push(session.value);
+        return readProfileSnapshot(tx, request, meta);
+      });
+    }
+
+    async function readProfileSnapshot(tx, request, meta) {
+      const profile = { schemaVersion: meta.schemaVersion,
+        ...(meta.schemaVersion === v.legacySchemaVersion ? { currentSet: meta.currentSet } : { learningPath: meta.learningPath }) };
+      const revisions = {};
+      const invalidSessions = [];
+      for (const store of v.stores) {
+        const rows = await request(tx.objectStore(store).getAll());
+        const records = [];
+        revisions[store] = Object.create(null);
+        for (const row of rows) {
+          // A damaged or unrecognized session slot must not block other
+          // learning data. Leave it intact until a deliberate restart/reset.
+          if (store === 'sessions') {
+            if (!v.sessionTypes.includes(row.key)) continue;
+            const session = sessionRow(row, row.key, meta);
+            if (session.invalid) {
+              invalidSessions.push(row.key);
               continue;
             }
-            keyCheck(store, row.key);
-            const current = readRow(store, row, row.key, meta);
-            revisions[store][row.key] = current.revision;
-            if (current.value !== null) records.push(current.value);
+            if (session.value?.status === 'completed') continue;
+            revisions[store][row.key] = session.revision;
+            if (session.value) records.push(session.value);
+            continue;
           }
-          profile[store] = store === 'preferences' ? records[0] : records;
+          keyCheck(store, row.key);
+          const current = readRow(store, row, row.key, meta);
+          revisions[store][row.key] = current.revision;
+          if (current.value !== null) records.push(current.value);
         }
-        if (!profile.preferences) throw fail('INVALID_DATA', 'preferences missing');
-        return { meta, profile, revisions, invalidSessions };
-      });
+        profile[store] = store === 'preferences' ? records[0] : records;
+      }
+      if (!profile.preferences) throw fail('INVALID_DATA', 'preferences missing');
+      return { meta, profile, revisions, invalidSessions };
     }
 
     function readAssessment(type) {
@@ -222,7 +226,7 @@ const DanMeokRepository = (() => {
       try {
         if (!v.object(command)) throw fail('INVALID_DATA', 'command');
         const { generation, records, conditions, pathChange, expectedPathRevision } = prepareChanges(command);
-        const stores = [...new Set([...records, ...conditions].map(record => record.store))];
+        const stores = pathChange ? [...v.stores] : [...new Set([...records, ...conditions].map(record => record.store))];
         if (records.some(record => record.settle) && !stores.includes('wrongWords')) stores.push('wrongWords');
         const result = await run(stores, 'readwrite', async (tx, request) => {
           const meta = await readMeta(tx, request);
@@ -298,11 +302,14 @@ const DanMeokRepository = (() => {
             next.pathRevision = revision;
           }
           await request(tx.objectStore('meta').put(next));
-          return { meta: next, written, observed };
+          // A path change builds a new view. Read its snapshot inside the write
+          // transaction so the view matches the commit and a failed read rolls it back.
+          const snapshot = pathChange ? await readProfileSnapshot(tx, request, next) : null;
+          return { meta: next, written, observed, snapshot };
         });
         if (!result.ok) return result;
-        const { meta, written, observed } = result.value;
-        return { ok: true, value: meta, written, observed };
+        const { meta, written, observed, snapshot } = result.value;
+        return { ok: true, value: meta, written, observed, snapshot };
       } catch (error) {
         return dbLayer.errorResult(error);
       }

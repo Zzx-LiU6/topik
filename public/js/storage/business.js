@@ -128,14 +128,10 @@ const businessStorage = (() => {
     };
   }
 
-  function applyCommit(result, pathChange) {
+  function applyCommit(result) {
     // The returned meta revision can include other tabs' commits. Keep each
     // observed target version until its data is actually read or written here.
     meta.revision = result.value.revision;
-    if (pathChange) {
-      meta.pathRevision = result.value.pathRevision;
-      state.learningPath = meta.learningPath = result.value.learningPath;
-    }
     let progressChanged = false;
     for (const { store, key, revision, value } of [...result.observed, ...result.written]) {
       revisions[store][key] = revision;
@@ -172,7 +168,8 @@ const businessStorage = (() => {
     return whileWriting(async () => {
       const result = await repository.commitChanges({ ...command, generation: meta.generation });
       if (result.ok) {
-        applyCommit(result, command.pathChange);
+        if (result.snapshot) applySnapshot(result.snapshot);
+        else applyCommit(result);
         return true;
       }
       if (['CONFLICT', 'STALE_SESSION'].includes(result.code)) {

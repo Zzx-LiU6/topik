@@ -1,8 +1,8 @@
-"""V1.2 R1 browser regression for learning paths and archive compatibility."""
+"""V1.2 browser regression for learning paths and archive compatibility."""
 
 import argparse
 
-from regression_r1c2 import HOLD, LEARN, WORDS, archive, book, fail_store, item, row, seed, unfail, wait_save, word
+from regression_r1c2 import HOLD, LEARN, PERMANENT, WORDS, archive, book, fail_store, item, replace, row, seed, unfail, wait_save, word
 from regression_r1c3 import DIALOG, accept, download, export, isolated, name, preview, upload
 from regression_r1c4 import TYPES, answer, committed, home, ids, open_page, resume, session, start
 from smoke_production import click_action, expect, learning_path, ready, sync_playwright
@@ -233,6 +233,147 @@ def old_profile(context, url):
     cursor(page, learning_path())
 
 
+def cross_tab_progress_after_level_change(context, url):
+    page = open_page(context, url)
+    peer = open_page(context, url)
+    click_action(peer, "startLearnNew()")
+    word(peer, "set1-1")
+    peer.locator(LEARN).click()
+    word(peer, "set1-2")
+    saved = archive(peer)["profile"]
+
+    select(page, "intermediate")
+    select(page, "primary")
+    home_entry = page.locator('[onclick="startLearnNew()"]')
+    expect(home_entry).to_contain_text("本套已学 1 / 20 词")
+    expect(page.locator("#home-today-learned")).to_have_text("今日已学 1 词")
+    home_entry.click()
+    word(page, "set1-2")
+    assert archive(page)["profile"] == saved
+
+
+def cross_tab_progress_after_next_set(context, url):
+    page = open_page(context, url)
+    seed(page, url, progress=learned_set(1), bookmarks=[book("set2-1"), book("set2-2")],
+         wrongWords=[{"wordId": "set2-3"}])
+    peer = open_page(context, url)
+    click_action(page, "startLearnNew()")
+    expect(page.locator(MODAL)).to_be_visible()
+
+    click_action(peer, "goToBookmarks()")
+    peer.locator("[data-category-index]").first.click()
+    word(peer, "set2-1")
+    peer.locator(LEARN).click()
+    word(peer, "set2-2")
+    peer.locator(PERMANENT).click()
+    wait_save(peer)
+    saved = archive(peer)["profile"]
+    assert row(peer, "progress", "set2-1")["status"] == "mastered"
+    assert row(peer, "progress", "set2-2")["status"] == "permanent"
+
+    page.locator(NEXT).click()
+    word(page, "set2-3")
+    cursor(page, learning_path(2))
+    assert archive(page)["profile"] == {**saved, "learningPath": learning_path(2)}
+
+
+def leaving_during_path_changes(context, url):
+    page = open_page(context, url)
+    seed(page, url, progress=learned_set(1))
+    peer = open_page(context, url)
+    overview = page.get_by_role("heading", name="词汇状态总览", exact=False)
+
+    peer.evaluate(HOLD)
+    try:
+        page.locator('[data-learning-level="intermediate"]').click()
+        expect(page.locator("#app")).to_have_attribute("aria-busy", "true")
+        page.evaluate("goToOverview()")
+        expect(overview).to_be_visible()
+    finally:
+        peer.evaluate("async () => { releaseCommits = true; await holdDone; }")
+    wait_save(page)
+    cursor(page, learning_path(level="intermediate"))
+    expect(overview).to_be_visible()
+
+    home(page)
+    select(page, "primary")
+    click_action(page, "startLearnNew()")
+    expect(page.locator(MODAL)).to_be_visible()
+    # Leave during the snapshot read, after the path write request has succeeded.
+    page.evaluate("""() => {
+      const getAll = IDBObjectStore.prototype.getAll;
+      IDBObjectStore.prototype.getAll = function (...args) {
+        const request = getAll.apply(this, args);
+        if (this.name === 'progress' && this.transaction.mode === 'readwrite') {
+          IDBObjectStore.prototype.getAll = getAll;
+          request.addEventListener('success', () => goToOverview(), { once: true });
+        }
+        return request;
+      };
+    }""")
+    page.locator(NEXT).click()
+    wait_save(page)
+    expect(overview).to_be_visible()
+    expect(page.locator("#flashcard")).to_have_count(0)
+    expect(page.locator(MODAL)).to_be_hidden()
+    cursor(page, learning_path(2))
+    home(page)
+    click_action(page, "startLearnNew()")
+    word(page, "set2-1")
+
+
+def path_snapshot_failures(context, url):
+    page = open_page(context, url)
+    seed(page, url, progress=learned_set(1) + [item("set2-1")],
+         bookmarks=[book("set2-1")], wrongWords=[{"wordId": "set2-1"}])
+    peer = open_page(context, url)
+    click_action(page, "startLearnNew()")
+    expect(page.locator(MODAL)).to_be_visible()
+    before = archive(peer)
+    fail_store(page, "meta")
+    page.locator(NEXT).click()
+    wait_save(page)
+    assert archive(peer) == before
+    expect(page.locator(MODAL)).to_be_visible()
+    unfail(page)
+    page.clock.run_for(4500)
+
+    page.evaluate("""() => {
+      const getAll = IDBObjectStore.prototype.getAll;
+      IDBObjectStore.prototype.getAll = function (...args) {
+        if (this.name === 'progress' && this.transaction.mode === 'readwrite') {
+          IDBObjectStore.prototype.getAll = getAll;
+          throw new DOMException('Injected snapshot read failure', 'UnknownError');
+        }
+        return getAll.apply(this, args);
+      };
+    }""")
+    page.locator(NEXT).click()
+    expect(page.get_by_text("本次操作未能保存", exact=False)).to_be_visible()
+    wait_save(page)
+    assert archive(peer) == before
+    cursor(page, learning_path())
+    expect(page.locator(MODAL)).to_be_visible()
+    page.clock.run_for(4500)
+    page.locator(NEXT).click()
+    word(page, "set2-2")
+
+    # A peer can replace the archive before a path operation starts.
+    home(page)
+    replacement = learning_path(3)
+    replace(peer, learningPath=replacement, progress=[item("set3-1")],
+            bookmarks=[book("set3-1")], wrongWords=[{"wordId": "set3-1"}])
+    latest = archive(peer)
+    assert latest["meta"]["generation"] != before["meta"]["generation"]
+    page.locator('[data-learning-level="intermediate"]').click()
+    expect(page.get_by_text("数据已在其他页面更新", exact=False)).to_be_visible()
+    wait_save(page)
+    assert archive(peer) == latest
+    cursor(page, replacement)
+    click_action(page, "startLearnNew()")
+    word(page, "set3-2")
+
+
 def concurrent_changes(context, url):
     page = open_page(context, url)
     seed(page, url, progress=learned_set(1))
@@ -284,7 +425,9 @@ if __name__ == "__main__":
     base = args.url.rstrip("/") + "/"
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=args.chromium)
-        for test in (positions, endpoints, assessments_and_backup, old_profile, concurrent_changes):
+        for test in (positions, endpoints, assessments_and_backup, old_profile, concurrent_changes,
+                     cross_tab_progress_after_level_change, cross_tab_progress_after_next_set,
+                     leaving_during_path_changes, path_snapshot_failures):
             context, errors = isolated(browser, base)
             try:
                 test(context, base)
